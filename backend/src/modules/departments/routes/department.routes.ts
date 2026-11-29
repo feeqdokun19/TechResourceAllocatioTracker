@@ -10,6 +10,8 @@ import {
   createDepartmentController,
   getDepartmentsController,
   updateDepartmentController,
+  appointDepartmentHeadController,
+  removeDepartmentHeadController,
 } from '../controllers/department.controller.js';
 
 const router = Router();
@@ -35,6 +37,22 @@ router.patch(
   authenticate,
   authorize(UserRole.SUPER_ADMIN, UserRole.ADMIN),
   updateDepartmentController,
+);
+
+// Appoint a Head of Department. Only Super Admin is authorised.
+router.put(
+  '/:departmentId/head',
+  authenticate,
+  authorize(UserRole.SUPER_ADMIN),
+  appointDepartmentHeadController,
+);
+
+// Remove a Head of Department. Only Super Admin is authorised.
+router.delete(
+  '/:departmentId/head',
+  authenticate,
+  authorize(UserRole.SUPER_ADMIN),
+  removeDepartmentHeadController,
 );
 
 export default router;

@@ -5,6 +5,13 @@ import Department, {
   DepartmentStatus,
 } from '../models/department.model.js';
 
+
+import User, {
+  AccountStatus,
+  EmploymentStatus,
+  UserRole,
+} from '../../users/models/user.model.js';
+
 import type {
   CreateDepartmentInput,
   UpdateDepartmentInput,
@@ -46,6 +53,144 @@ export const getDepartments = async () => {
     .lean();
 };
 
+
+export const appointDepartmentHead = async (
+  departmentId: string,
+  userId: string,
+) => {
+  if (
+    !mongoose.isValidObjectId(departmentId) ||
+    !mongoose.isValidObjectId(userId)
+  ) {
+    throw new Error('Invalid department or user ID.');
+  }
+
+  const departmentObjectId = new mongoose.Types.ObjectId(departmentId);
+  const userObjectId = new mongoose.Types.ObjectId(userId);
+
+  const session = await mongoose.startSession();
+
+  try {
+    let updatedDepartment = null;
+
+    await session.withTransaction(async () => {
+      const department = await Department.findOne({
+        _id: departmentObjectId,
+        status: DepartmentStatus.ACTIVE,
+      }).session(session);
+
+      if (!department) {
+        throw new Error('Department not found or is inactive.');
+      }
+
+      if (department.headOfDepartmentId) {
+        throw new Error(
+          'This department already has a Head of Department.',
+        );
+      }
+
+      const user = await User.findOne({
+        _id: userObjectId,
+        role: {
+          $in: [UserRole.ADMIN, UserRole.RESOURCE_MANAGER],
+        },
+        accountStatus: AccountStatus.ACTIVE,
+        employmentStatus: EmploymentStatus.ACTIVE,
+        departmentId: departmentObjectId,
+      })
+        .select('role departmentId accountStatus employmentStatus')
+        .session(session);
+
+      if (!user) {
+        throw new Error(
+          'HOD must be an active ADMIN or RESOURCE_MANAGER belonging to this department.',
+        );
+      }
+
+      const existingHead = await Department.findOne({
+        headOfDepartmentId: userObjectId,
+      }).session(session);
+
+      if (existingHead) {
+        throw new Error(
+          'This user is already the Head of another department.',
+        );
+      }
+
+      department.headOfDepartmentId = userObjectId;
+
+      await department.save({ session });
+
+      updatedDepartment = department;
+    });
+
+    if (!updatedDepartment) {
+      throw new Error('HOD appointment failed.');
+    }
+
+    return updatedDepartment;
+  } catch (error: unknown) {
+    if (
+      error instanceof mongoose.mongo.MongoServerError &&
+      error.code === 11000
+    ) {
+      throw new Error(
+        'This user is already the Head of another department.',
+      );
+    }
+
+    throw error;
+  } finally {
+    await session.endSession();
+  }
+};
+
+
+export const removeDepartmentHead = async (
+  departmentId: string,
+) => {
+  if (!mongoose.isValidObjectId(departmentId)) {
+    throw new Error('Invalid department ID.');
+  }
+
+  const departmentObjectId = new mongoose.Types.ObjectId(departmentId);
+
+  const session = await mongoose.startSession();
+
+  try {
+    let updatedDepartment = null;
+
+    await session.withTransaction(async () => {
+      const department = await Department.findById(
+        departmentObjectId,
+      ).session(session);
+
+      if (!department) {
+        throw new Error('Department not found.');
+      }
+
+      if (!department.headOfDepartmentId) {
+        throw new Error(
+          'This department does not currently have a Head of Department.',
+        );
+      }
+
+      department.headOfDepartmentId = null;
+
+      await department.save({ session });
+
+      updatedDepartment = department;
+    });
+
+    if (!updatedDepartment) {
+      throw new Error('HOD removal failed.');
+    }
+
+    return updatedDepartment;
+  } finally {
+    await session.endSession();
+  }
+};
 
 export const updateDepartment = async (
   departmentId: string,

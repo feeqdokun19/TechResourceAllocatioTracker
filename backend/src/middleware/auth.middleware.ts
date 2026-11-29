@@ -5,6 +5,8 @@ import mongoose from 'mongoose';
 import User, {
   AccountStatus,
   EmploymentStatus,
+  UserRole,
+  ManagerScope,
 } from '../modules/users/models/user.model.js';
 
 import { verifyAccessToken } from '../modules/auth/services/token.service.js';
@@ -16,9 +18,9 @@ export interface AuthenticatedRequest extends Request {
     email: string;
     firstName: string;
     lastName: string;
-    role: string;
+    role: UserRole;
     departmentId: string | null;
-    managerScope?: string;
+    managerScope?: ManagerScope;
   };
 }
 

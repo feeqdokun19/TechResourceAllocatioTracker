@@ -1,0 +1,584 @@
+
+import mongoose from 'mongoose';
+
+import Department, {
+  DepartmentStatus,
+} from '../../departments/models/department.model.js';
+
+import User, {
+  AccountStatus,
+  EmploymentStatus,
+  ManagerScope,
+  UserRole,
+} from '../../users/models/user.model.js';
+
+import Project from '../models/project.model.js';
+
+import ProjectPermissionModel, {
+  ProjectPermission,
+} from '../models/project-permission.model.js';
+
+
+import type {
+  ProjectAccessUser,
+} from '../policies/project-access.policy.js';
+
+import type {
+  CreateProjectInput,
+} from '../validators/project.validator.js';
+
+import type {
+  AddProjectMemberInput,
+} from '../validators/project.validator.js';
+
+import {
+  ActivityAction,
+} from '../../audit/models/activity-log.model.js';
+
+import { createActivityLog } from '../../audit/services/activity-log.service.js';
+
+import type {
+  UpdateProjectInput,
+} from '../validators/project.validator.js';
+
+
+
+
+export const createProject = async (
+  input: CreateProjectInput,
+  creatorId: string,
+  creatorRole: UserRole,
+) => {
+  if (
+    creatorRole !== UserRole.SUPER_ADMIN &&
+    creatorRole !== UserRole.ADMIN
+  ) {
+    throw new Error(
+      'Only SUPER_ADMIN and ADMIN can create projects.',
+    );
+  }
+
+  if (!mongoose.isValidObjectId(creatorId)) {
+    throw new Error('Invalid project creator ID.');
+  }
+
+  const session = await mongoose.startSession();
+
+  try {
+    let createdProject = null;
+
+    await session.withTransaction(async () => {
+      // Verify that the selected department exists and is active.
+      const department = await Department.findOne({
+        _id: input.departmentId,
+        status: DepartmentStatus.ACTIVE,
+      }).session(session);
+
+      if (!department) {
+        throw new Error(
+          'Department does not exist or is inactive.',
+        );
+      }
+
+      // Verify that the selected owner is an active Resource Manager.
+      const owner = await User.findOne({
+        _id: input.ownerId,
+        role: UserRole.RESOURCE_MANAGER,
+        accountStatus: AccountStatus.ACTIVE,
+        employmentStatus: EmploymentStatus.ACTIVE,
+      })
+        .select('role departmentId managerScope accountStatus employmentStatus')
+        .session(session);
+
+      if (!owner) {
+        throw new Error(
+          'Project owner must be an active Resource Manager.',
+        );
+      }
+
+      // Enforce Resource Manager ownership scope.
+      if (owner.managerScope === ManagerScope.CENTRAL) {
+        if (owner.departmentId) {
+          throw new Error(
+            'Central Resource Managers must not belong to a department.',
+          );
+        }
+      } else if (owner.managerScope === ManagerScope.DEPARTMENTAL) {
+        if (
+          !owner.departmentId ||
+          owner.departmentId.toString() !== input.departmentId
+        ) {
+          throw new Error(
+            'Departmental Resource Managers can only own projects within their assigned department.',
+          );
+        }
+      } else {
+        throw new Error(
+          'Project owner has an invalid Resource Manager scope.',
+        );
+      }
+
+      // Create the project using the authenticated creator's identity.
+      const project = new Project({
+        name: input.name,
+        code: input.code,
+        description: input.description ?? '',
+        departmentId: department._id,
+        ownerId: owner._id,
+        createdBy: new mongoose.Types.ObjectId(creatorId),
+        startDate: input.startDate,
+        targetEndDate: input.targetEndDate,
+        status: 'PLANNING',
+        priority: input.priority ?? 'MEDIUM',
+        progress: 0,
+        projectMembers: [],
+      });
+
+      await project.save({ session });
+
+      createdProject = project;
+    });
+
+    if (!createdProject) {
+      throw new Error('Project creation failed.');
+    }
+
+    return createdProject;
+  } catch (error: unknown) {
+    if (
+      error instanceof mongoose.mongo.MongoServerError &&
+      error.code === 11000
+    ) {
+      throw new Error(
+        'A project with this code already exists.',
+      );
+    }
+
+    throw error;
+  } finally {
+    await session.endSession();
+  }
+};
+
+export const getProjectsForUser = async (
+  user: ProjectAccessUser,
+) => {
+  if (!mongoose.isValidObjectId(user.id)) {
+    throw new Error('Invalid user ID.');
+  }
+
+  const userId = new mongoose.Types.ObjectId(user.id);
+
+  let filter: Record<string, unknown>;
+
+  switch (user.role) {
+    case UserRole.SUPER_ADMIN:
+    case UserRole.ADMIN:
+      filter = {};
+      break;
+
+    case UserRole.RESOURCE_MANAGER:
+      if (user.managerScope === ManagerScope.CENTRAL) {
+        filter = {};
+      } else if (
+        user.managerScope === ManagerScope.DEPARTMENTAL &&
+        user.departmentId &&
+        mongoose.isValidObjectId(user.departmentId)
+      ) {
+        filter = {
+          departmentId: new mongoose.Types.ObjectId(
+            user.departmentId,
+          ),
+        };
+      } else {
+        filter = { _id: { $in: [] } };
+      }
+      break;
+
+    case UserRole.DEVELOPER:
+      filter = {
+        'projectMembers.userId': userId,
+      };
+      break;
+
+    case UserRole.MINI_ADMIN:
+    case UserRole.STAKEHOLDER: {
+      const requiredPermission = ProjectPermission.VIEW_PROJECT;
+
+      const activePermissions = await ProjectPermissionModel
+        .find({
+          userId,
+          permission: requiredPermission,
+          revokedAt: null,
+        })
+        .select('projectId')
+        .lean();
+
+      const projectIds = activePermissions.map(
+        (permission) => permission.projectId,
+      );
+
+      filter = {
+        _id: { $in: projectIds },
+      };
+      break;
+    }
+
+    default:
+      filter = { _id: { $in: [] } };
+      break;
+  }
+
+  return Project.find(filter)
+    .sort({ createdAt: -1 })
+    .lean();
+};
+
+export const updateProject = async (
+  projectId: string,
+  input: UpdateProjectInput,
+  actorId: string,
+  actorRole: UserRole,
+  ipAddress?: string,
+  userAgent?: string,
+) => {
+  if (!mongoose.isValidObjectId(projectId)) {
+    throw new Error('Invalid project ID.');
+  }
+
+  if (!mongoose.isValidObjectId(actorId)) {
+    throw new Error('Invalid user ID.');
+  }
+
+  if (
+    actorRole !== UserRole.SUPER_ADMIN &&
+    actorRole !== UserRole.ADMIN &&
+    actorRole !== UserRole.MINI_ADMIN
+  ) {
+    throw new Error('You are not authorised to update this project.');
+  }
+
+  const projectObjectId = new mongoose.Types.ObjectId(projectId);
+  const actorObjectId = new mongoose.Types.ObjectId(actorId);
+
+  const session = await mongoose.startSession();
+
+  try {
+    let updatedProject = null;
+
+    await session.withTransaction(async () => {
+      const project = await Project.findById(projectObjectId)
+        .session(session);
+
+      if (!project) {
+        throw new Error('Project not found.');
+      }
+
+      if (actorRole === UserRole.MINI_ADMIN) {
+        const permission = await ProjectPermissionModel.findOne({
+          projectId: projectObjectId,
+          userId: actorObjectId,
+          permission: ProjectPermission.UPDATE_PROJECT_DETAILS,
+          revokedAt: null,
+        }).session(session);
+
+        if (!permission) {
+          throw new Error(
+            'You do not have permission to update this project.',
+          );
+        }
+      }
+
+
+      const proposedStartDate = input.startDate ?? project.startDate;
+const proposedTargetEndDate =
+  input.targetEndDate ?? project.targetEndDate;
+
+if (proposedTargetEndDate < proposedStartDate) {
+  throw new Error(
+    'Target end date cannot be earlier than start date.',
+  );
+}
+
+      const previousValues: Record<string, unknown> = {};
+      const updatedFields: string[] = [];
+
+      for (const [field, value] of Object.entries(input)) {
+        previousValues[field] = project.get(field);
+
+        project.set(field, value);
+
+        updatedFields.push(field);
+      }
+
+      await project.save({ session });
+
+      await createActivityLog(
+        {
+          actorId: actorObjectId,
+          action: ActivityAction.PROJECT_UPDATED,
+          resourceType: 'PROJECT',
+          resourceId: projectObjectId,
+          description: `Project ${project.code} details updated.`,
+          metadata: {
+            updatedFields,
+            previousValues,
+            newValues: input,
+          },
+          ipAddress,
+          userAgent,
+        },
+        session,
+      );
+
+      updatedProject = project;
+    });
+
+    if (!updatedProject) {
+      throw new Error('Project update failed.');
+    }
+
+    return updatedProject;
+  } finally {
+    await session.endSession();
+  }
+};
+
+export const addProjectMember = async (
+  projectId: string,
+  input: AddProjectMemberInput,
+  actorId: string,
+  actorRole: UserRole,
+  ipAddress?: string,
+  userAgent?: string,
+) => {
+  if (!mongoose.isValidObjectId(projectId)) {
+    throw new Error('Invalid project ID.');
+  }
+
+  if (
+    !mongoose.isValidObjectId(input.userId) ||
+    !mongoose.isValidObjectId(actorId)
+  ) {
+    throw new Error('One or more supplied IDs are invalid.');
+  }
+
+  if (
+    actorRole !== UserRole.SUPER_ADMIN &&
+    actorRole !== UserRole.ADMIN &&
+    actorRole !== UserRole.MINI_ADMIN
+  ) {
+    throw new Error('You are not authorised to manage project members.');
+  }
+
+  const projectObjectId = new mongoose.Types.ObjectId(projectId);
+  const actorObjectId = new mongoose.Types.ObjectId(actorId);
+  const memberObjectId = new mongoose.Types.ObjectId(input.userId);
+
+  const session = await mongoose.startSession();
+
+  try {
+    let updatedProject = null;
+
+    await session.withTransaction(async () => {
+      const project = await Project.findById(projectObjectId)
+        .session(session);
+
+      if (!project) {
+        throw new Error('Project not found.');
+      }
+
+      if (actorRole === UserRole.MINI_ADMIN) {
+        const permission = await ProjectPermissionModel.findOne({
+          projectId: projectObjectId,
+          userId: actorObjectId,
+          permission: ProjectPermission.MANAGE_PROJECT_MEMBERS,
+          revokedAt: null,
+        }).session(session);
+
+        if (!permission) {
+          throw new Error(
+            'You do not have permission to manage project members.',
+          );
+        }
+      }
+
+      const member = await User.findById(memberObjectId)
+        .select('role accountStatus employmentStatus')
+        .session(session);
+
+      if (!member) {
+        throw new Error('Project member not found.');
+      }
+
+      if (member.role !== UserRole.DEVELOPER) {
+        throw new Error(
+          'Only DEVELOPER accounts can be added to project members.',
+        );
+      }
+
+      if (
+        member.accountStatus !== AccountStatus.ACTIVE ||
+        member.employmentStatus !== EmploymentStatus.ACTIVE
+      ) {
+        throw new Error(
+          'Developer must have an active account and active employment.',
+        );
+      }
+
+      const alreadyMember = project.projectMembers.some(
+        (existingMember) =>
+          existingMember.userId.toString() === memberObjectId.toString(),
+      );
+
+      if (alreadyMember) {
+        throw new Error(
+          'This developer is already a member of the project.',
+        );
+      }
+
+      project.projectMembers.push({
+        userId: memberObjectId,
+        addedBy: actorObjectId,
+        addedAt: new Date(),
+      });
+
+      await project.save({ session });
+
+      await createActivityLog(
+        {
+          actorId: actorObjectId,
+          action: ActivityAction.PROJECT_MEMBER_ADDED,
+          resourceType: 'PROJECT',
+          resourceId: projectObjectId,
+          targetUserId: memberObjectId,
+          description: `Developer ${memberObjectId} added to project ${project.code}.`,
+          metadata: {
+            memberRole: member.role,
+          },
+          ipAddress,
+          userAgent,
+        },
+        session,
+      );
+
+      updatedProject = project;
+    });
+
+    if (!updatedProject) {
+      throw new Error('Project member addition failed.');
+    }
+
+    return updatedProject;
+  } finally {
+    await session.endSession();
+  }
+};
+
+export const removeProjectMember = async (
+  projectId: string,
+  userId: string,
+  actorId: string,
+  actorRole: UserRole,
+  ipAddress?: string,
+  userAgent?: string,
+) => {
+  if (
+    !mongoose.isValidObjectId(projectId) ||
+    !mongoose.isValidObjectId(userId) ||
+    !mongoose.isValidObjectId(actorId)
+  ) {
+    throw new Error('One or more supplied IDs are invalid.');
+  }
+
+  if (
+    actorRole !== UserRole.SUPER_ADMIN &&
+    actorRole !== UserRole.ADMIN &&
+    actorRole !== UserRole.MINI_ADMIN
+  ) {
+    throw new Error('You are not authorised to manage project members.');
+  }
+
+  const projectObjectId = new mongoose.Types.ObjectId(projectId);
+  const memberObjectId = new mongoose.Types.ObjectId(userId);
+  const actorObjectId = new mongoose.Types.ObjectId(actorId);
+
+  const session = await mongoose.startSession();
+
+  try {
+    let updatedProject = null;
+
+    await session.withTransaction(async () => {
+      const project = await Project.findById(projectObjectId)
+        .session(session);
+
+      if (!project) {
+        throw new Error('Project not found.');
+      }
+
+      if (actorRole === UserRole.MINI_ADMIN) {
+        const permission = await ProjectPermissionModel.findOne({
+          projectId: projectObjectId,
+          userId: actorObjectId,
+          permission: ProjectPermission.MANAGE_PROJECT_MEMBERS,
+          revokedAt: null,
+        }).session(session);
+
+        if (!permission) {
+          throw new Error(
+            'You do not have permission to manage project members.',
+          );
+        }
+      }
+
+      const memberIndex = project.projectMembers.findIndex(
+
+        (existingMember) =>
+          existingMember.userId.toString() === memberObjectId.toString(),
+      );
+
+      if (memberIndex === -1) {
+        throw new Error('Developer is not a member of this project.');
+      }
+
+      const member = await User.findById(memberObjectId)
+        .select('role')
+        .session(session);
+
+      if (!member || member.role !== UserRole.DEVELOPER) {
+        throw new Error(
+          'Only DEVELOPER accounts can be removed from project membership.',
+        );
+      }
+
+      project.projectMembers.splice(memberIndex, 1);
+
+      await project.save({ session });
+
+      await createActivityLog(
+        {
+          actorId: actorObjectId,
+          action: ActivityAction.PROJECT_MEMBER_REMOVED,
+          resourceType: 'PROJECT',
+          resourceId: projectObjectId,
+          targetUserId: memberObjectId,
+          description: `Developer ${memberObjectId} removed from project ${project.code}.`,
+          metadata: {},
+          ipAddress,
+          userAgent,
+        },
+        session,
+      );
+
+      updatedProject = project;
+    });
+
+    if (!updatedProject) {
+      throw new Error('Project member removal failed.');
+    }
+
+    return updatedProject;
+  } finally {
+    await session.endSession();
+  }
+};

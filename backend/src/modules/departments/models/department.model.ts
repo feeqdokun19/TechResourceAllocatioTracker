@@ -61,6 +61,18 @@ const departmentSchema = new Schema<IDepartment>(
 
 departmentSchema.index({ name: 1 });
 
+// Ensure one user cannot head multiple departments.
+departmentSchema.index(
+  { headOfDepartmentId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      headOfDepartmentId: { $type: 'objectId' },
+    },
+    name: 'unique_department_head',
+  },
+);
+
 const Department = mongoose.model<IDepartment>(
   'Department',
   departmentSchema,

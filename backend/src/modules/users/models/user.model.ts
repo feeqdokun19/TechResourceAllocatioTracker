@@ -53,6 +53,9 @@ managerId?: mongoose.Types.ObjectId | null;
   employmentStatus: EmploymentStatus;
   availabilityStatus: AvailabilityStatus;
 
+  activatedBy?: mongoose.Types.ObjectId | null;
+  activatedAt?: Date | null;
+
   weeklyCapacityHours: number;
 
   lastLoginAt?: Date;
@@ -133,6 +136,17 @@ const userSchema = new Schema<IUser>(
       default: AccountStatus.PENDING,
     },
 
+        activatedBy: {
+      type: Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
+
+    activatedAt: {
+      type: Date,
+      default: null,
+    },
+
     employmentStatus: {
       type: String,
       enum: Object.values(EmploymentStatus),
@@ -184,6 +198,7 @@ userSchema.index(
     name: 'unique_super_admin_role',
   },
 );
+
 
 const User = mongoose.model<IUser>('User', userSchema);
 

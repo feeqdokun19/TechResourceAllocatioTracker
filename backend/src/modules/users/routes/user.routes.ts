@@ -1,17 +1,42 @@
 
 import { Router } from 'express';
 
-import { createUserController } from '../controllers/user.controller.js';
+import { authenticate } from '../../../middleware/auth.middleware.js';
+import { authorize } from '../../../middleware/authorize.js';
+
+import { UserRole } from '../models/user.model.js';
+
+import {
+  createAdministrativeUserController,
+} from '../controllers/administrative-user.controller.js';
+
+import {
+  activateAdministrativeAccountController,
+} from '../controllers/account-activation.controller.js';
+
 
 const router = Router();
 
 /**
- * User routes
+ * Administrative user routes
+ *
+ * Only SUPER_ADMIN and ADMIN can create accounts.
+ * The service enforces the specific roles each creator
+ * is permitted to create.
  */
 
-// Temporary development route.
-// We will protect this endpoint with authentication
-// and role-based authorisation before exposing it.
-router.post('/', createUserController);
+router.post(
+  '/',
+  authenticate,
+  authorize(UserRole.SUPER_ADMIN, UserRole.ADMIN),
+  createAdministrativeUserController,
+);
+
+router.patch(
+  '/:userId/activate',
+  authenticate,
+  authorize(UserRole.SUPER_ADMIN),
+  activateAdministrativeAccountController,
+);
 
 export default router;

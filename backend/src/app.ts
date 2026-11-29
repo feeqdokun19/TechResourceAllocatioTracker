@@ -1,0 +1,48 @@
+import express from 'express';
+import cors from 'cors';
+import helmet from 'helmet';
+import cookieParser from 'cookie-parser';
+
+import authRoutes from './modules/auth/routes/auth.routes.js';
+import departmentRoutes from './modules/departments/routes/department.routes.js';
+import projectRoutes from './modules/projects/routes/project.routes.js';
+import userRoutes from './modules/users/routes/user.routes.js';
+import devRoutes from './modules/dev/routes/dev.routes.js';
+
+const app = express();
+
+// Security and request middleware
+app.use(helmet());
+
+app.use(cookieParser());
+
+app.use(
+  cors({
+    origin: process.env.CLIENT_URL ?? 'http://localhost:5173',
+    credentials: true,
+  }),
+);
+
+app.use(express.json({ limit: '1mb' }));
+
+// API routes
+app.use('/api/v1/auth', authRoutes);
+app.use('/api/v1/departments', departmentRoutes);
+app.use('/api/v1/projects', projectRoutes);
+app.use('/api/v1/users', userRoutes);
+
+// Development-only routes. Never mounted in production.
+if (process.env.NODE_ENV === 'development') {
+  app.use('/api/v1/dev', devRoutes);
+}
+
+// API health check
+app.get('/api/v1/health', (_req, res) => {
+  res.status(200).json({
+    success: true,
+    message: 'Tech Resource & Allocation Tracker API is running',
+    timestamp: new Date().toISOString(),
+  });
+});
+
+export default app;

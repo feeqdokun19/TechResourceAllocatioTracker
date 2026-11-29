@@ -1,8 +1,9 @@
 
 import { z } from 'zod';
 
-// Validation for creating a new user
-export const createUserSchema = z.object({
+// Shared personal and employment details.
+// Used by the development bootstrap workflows.
+const userDetailsSchema = z.object({
   firstName: z
     .string()
     .trim()
@@ -34,6 +35,7 @@ export const createUserSchema = z.object({
 
   departmentId: z
     .string()
+    .nullable()
     .optional(),
 
   designation: z
@@ -47,7 +49,87 @@ export const createUserSchema = z.object({
     .min(0, 'Weekly capacity cannot be negative')
     .max(168, 'Weekly capacity cannot exceed 168 hours')
     .default(40),
-}).strict();
+});
 
-// Infer the TypeScript type from the validation schema
+// Existing schema retained for bootstrap compatibility.
+// Do not add role or account status here.
+export const createUserSchema = userDetailsSchema.strict();
+
+// Schema for authenticated administrative user creation.
+// SUPER_ADMIN is deliberately excluded.
+// Schema for authenticated administrative user creation.
+// SUPER_ADMIN is deliberately excluded.
+export const createAdministrativeUserSchema =
+  userDetailsSchema
+    .extend({
+      role: z.enum([
+        'ADMIN',
+        'MINI_ADMIN',
+        'RESOURCE_MANAGER',
+        'DEVELOPER',
+        'STAKEHOLDER',
+      ]),
+
+      managerScope: z
+        .enum(['CENTRAL', 'DEPARTMENTAL'])
+        .optional(),
+    })
+    .strict()
+    .superRefine((data, ctx) => {
+      // Resource Managers must explicitly declare their scope.
+      if (
+        data.role === 'RESOURCE_MANAGER' &&
+        !data.managerScope
+      ) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['managerScope'],
+          message: 'Manager scope is required for Resource Managers',
+        });
+      }
+
+      // CENTRAL Resource Managers must not belong to a department.
+      if (
+        data.role === 'RESOURCE_MANAGER' &&
+        data.managerScope === 'CENTRAL' &&
+        data.departmentId != null
+      ) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['departmentId'],
+          message: 'Central Resource Managers cannot belong to a department',
+        });
+      }
+
+      // DEPARTMENTAL Resource Managers must have a department.
+      if (
+        data.role === 'RESOURCE_MANAGER' &&
+        data.managerScope === 'DEPARTMENTAL' &&
+        !data.departmentId
+      ) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['departmentId'],
+          message: 'A department is required for Departmental Resource Managers',
+        });
+      }
+
+      // Other roles must not specify manager scope.
+      if (
+        data.role !== 'RESOURCE_MANAGER' &&
+        data.managerScope !== undefined
+      ) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['managerScope'],
+          message: 'Manager scope is only applicable to Resource Managers',
+        });
+      }
+    });
+
+// Existing bootstrap input type.
 export type CreateUserInput = z.infer<typeof createUserSchema>;
+
+// New administrative creation input type.
+export type CreateAdministrativeUserInput =
+  z.infer<typeof createAdministrativeUserSchema>;

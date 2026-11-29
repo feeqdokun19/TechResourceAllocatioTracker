@@ -2,6 +2,9 @@
 import { timingSafeEqual } from 'node:crypto';
 import type { Request, Response } from 'express';
 import { createInitialSuperAdmin } from '../services/super-admin-bootstrap.service.js';
+import bcrypt from 'bcryptjs';
+import RefreshToken from '../../auth/models/refresh-token.model.js';
+import { z } from 'zod';
 
 import User, {
   AccountStatus,
@@ -242,4 +245,120 @@ export const createDevelopmentSuperAdmin = async (
   }
 };
 
+/**
+ * Development-only password reset for existing test accounts.
+ *
+ * Security:
+ * - Available only in development.
+ * - Requires the private development bootstrap secret.
+ * - Only updates an existing account.
+ * - Does not modify role, department, or account status.
+ * - Revokes all refresh-token sessions.
+ */
+export const resetDevelopmentUserPassword = async (
+  req: Request,
+  res: Response,
+): Promise<void> => {
+  try {
+    if (process.env.NODE_ENV !== 'development') {
+      res.status(404).json({
+        success: false,
+        message: 'Endpoint not found.',
+      });
+      return;
+    }
 
+    const configuredSecret = process.env.DEV_BOOTSTRAP_SECRET;
+    const suppliedSecret = req.get('x-dev-bootstrap-secret');
+
+    if (!configuredSecret || !suppliedSecret) {
+      res.status(401).json({
+        success: false,
+        message: 'Development bootstrap authentication required.',
+      });
+      return;
+    }
+
+    const expected = Buffer.from(configuredSecret, 'utf8');
+    const supplied = Buffer.from(suppliedSecret, 'utf8');
+
+    if (
+      expected.length !== supplied.length ||
+      !timingSafeEqual(expected, supplied)
+    ) {
+      res.status(401).json({
+        success: false,
+        message: 'Invalid development bootstrap credentials.',
+      });
+      return;
+    }
+
+    const schema = z.object({
+      email: z.string().trim().email().transform(
+        (value) => value.toLowerCase(),
+      ),
+      newPassword: z.string().min(12).max(128),
+    }).strict();
+
+    const validation = schema.safeParse(req.body);
+
+    if (!validation.success) {
+      res.status(400).json({
+        success: false,
+        message: 'Validation failed.',
+        errors: validation.error.issues,
+      });
+      return;
+    }
+
+    const user = await User.findOne({
+      email: validation.data.email,
+    }).select('+passwordHash');
+
+    if (!user) {
+      res.status(404).json({
+        success: false,
+        message: 'User account not found.',
+      });
+      return;
+    }
+
+    const passwordHash = await bcrypt.hash(
+      validation.data.newPassword,
+      12,
+    );
+
+    const now = new Date();
+
+    user.passwordHash = passwordHash;
+    user.passwordChangedAt = now;
+
+    await user.save();
+
+    await RefreshToken.updateMany(
+      {
+        userId: user._id,
+        revokedAt: null,
+      },
+      {
+        $set: { revokedAt: now },
+      },
+    );
+
+    res.status(200).json({
+      success: true,
+      message: 'Development test account password reset successfully.',
+      data: {
+        email: user.email,
+        passwordChangedAt: user.passwordChangedAt,
+      },
+    });
+  } catch (error: unknown) {
+    console.error('Development password reset error:', error);
+
+    res.status(500).json({
+      success: false,
+      message: 'Unable to reset development test account password.',
+    });
+  }
+};
