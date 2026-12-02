@@ -4,12 +4,19 @@ import {
   ManagerScope,
 } from '../../users/models/user.model.js';
 
+import {
+  ProjectPermission,
+} from '../models/project-permission.model.js';
+
+
 export interface ProjectAccessUser {
   id: string;
   role: UserRole;
   departmentId: string | null;
   managerScope?: ManagerScope;
+  delegatedPermissions?: ProjectPermission[];
 }
+
 
 export interface ProjectAccessResource {
   departmentId: string;
@@ -49,9 +56,11 @@ export const canViewProject = (
 
     case UserRole.MINI_ADMIN:
     case UserRole.STAKEHOLDER:
-      // Explicit delegated access and stakeholder grants
-      // will be integrated in the next access-control stage.
-      return false;
+      return (
+        user.delegatedPermissions?.includes(
+          ProjectPermission.VIEW_PROJECT,
+        ) ?? false
+      );
 
     default:
       return false;

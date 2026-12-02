@@ -21,6 +21,16 @@ import {
   removeProjectMember,
 } from '../../src/modules/projects/services/project.service.js';
 
+import Task from '../../src/modules/tasks/models/task.model.js';
+
+import TaskAssignment, {
+  TaskAssignmentStatus,
+} from '../../src/modules/tasks/models/task-assignment.model.js';
+
+import ResourceAllocation, {
+  ResourceAllocationStatus,
+} from '../../src/modules/resources/models/resource-allocation.model.js';
+
 const TEST_DATABASE = 'tech_resource_tracker_test';
 
 const mongoUri = process.env.TRAT_TEST_MONGODB_URI;
@@ -224,5 +234,245 @@ test('removing a non-member developer does not remove another project member', a
     projectAfterRemovalAttempt.projectMembers[0]?.userId.toString(),
     developerId.toString(),
     'The original developer must remain a project member.',
+  );
+});
+
+test('prevents removing a developer with unresolved active task assignments', async () => {
+  await TaskAssignment.deleteMany({});
+  await Task.deleteMany({});
+
+  const task = await Task.create({
+    projectId,
+    title: 'Unresolved assignment test task',
+    description: 'Testing project membership protection.',
+    createdBy: actorId,
+  });
+
+  await TaskAssignment.create({
+    taskId: task._id,
+    userId: developerId,
+    assignedBy: actorId,
+    status: TaskAssignmentStatus.IN_PROGRESS,
+  });
+
+  await assert.rejects(
+    removeProjectMember(
+      projectId.toString(),
+      developerId.toString(),
+      actorId.toString(),
+      UserRole.SUPER_ADMIN,
+    ),
+    /cannot be removed while they have unresolved task assignments/i,
+  );
+
+  const projectAfterRemovalAttempt = await Project.findById(projectId);
+
+  assert.ok(projectAfterRemovalAttempt);
+
+  assert.equal(
+    projectAfterRemovalAttempt.projectMembers.length,
+    1,
+    'Developer membership must remain unchanged.',
+  );
+
+  const assignment = await TaskAssignment.findOne({
+    taskId: task._id,
+    userId: developerId,
+  });
+
+  assert.ok(assignment);
+  assert.equal(assignment.unassignedAt, null);
+  assert.equal(assignment.status, TaskAssignmentStatus.IN_PROGRESS);
+});
+
+test('allows removing a developer with completed assignments while preserving assignment history', async () => {
+  await TaskAssignment.deleteMany({});
+  await Task.deleteMany({});
+
+  const task = await Task.create({
+    projectId,
+    title: 'Completed assignment test task',
+    description: 'Testing completed assignment history.',
+    createdBy: actorId,
+  });
+
+  const assignment = await TaskAssignment.create({
+    taskId: task._id,
+    userId: developerId,
+    assignedBy: actorId,
+    status: TaskAssignmentStatus.COMPLETED,
+    completedAt: new Date(),
+  });
+
+  const updatedProject = await removeProjectMember(
+    projectId.toString(),
+    developerId.toString(),
+    actorId.toString(),
+    UserRole.SUPER_ADMIN,
+  );
+
+  assert.equal(
+    updatedProject.projectMembers.length,
+    0,
+    'Developer should be removed from project membership.',
+  );
+
+  const preservedAssignment = await TaskAssignment.findById(
+    assignment._id,
+  );
+
+  assert.ok(
+    preservedAssignment,
+    'Completed assignment history must be preserved.',
+  );
+
+  assert.equal(
+    preservedAssignment.status,
+    TaskAssignmentStatus.COMPLETED,
+  );
+
+  assert.equal(
+    preservedAssignment.unassignedAt,
+    null,
+    'Completed assignment history must not be altered.',
+  );
+});
+
+
+test('prevents removing a developer with an active resource allocation', async () => {
+  await TaskAssignment.deleteMany({});
+  await Task.deleteMany({});
+  await ResourceAllocation.deleteMany({});
+
+  const project = await Project.findById(projectId);
+  assert.ok(project);
+
+  project.projectMembers.splice(0, project.projectMembers.length);
+  project.projectMembers.push({
+    userId: developerId,
+    addedBy: actorId,
+    addedAt: new Date(),
+  });
+  await project.save();
+
+  await ResourceAllocation.create({
+    userId: developerId,
+    projectId,
+    allocatedHours: 20,
+    startDate: new Date('2026-06-01'),
+    endDate: new Date('2026-06-30'),
+    status: ResourceAllocationStatus.ACTIVE,
+    createdBy: actorId,
+  });
+
+  await assert.rejects(
+    removeProjectMember(
+      projectId.toString(),
+      developerId.toString(),
+      actorId.toString(),
+      UserRole.SUPER_ADMIN,
+    ),
+    /cannot be removed while they have an active resource allocation/i,
+  );
+
+  const projectAfterRemovalAttempt = await Project.findById(projectId);
+  assert.ok(projectAfterRemovalAttempt);
+
+  assert.equal(projectAfterRemovalAttempt.projectMembers.length, 1);
+  assert.equal(
+    projectAfterRemovalAttempt.projectMembers[0]?.userId.toString(),
+    developerId.toString(),
+  );
+});
+
+test('allows removing a developer with a released resource allocation', async () => {
+  await TaskAssignment.deleteMany({});
+  await Task.deleteMany({});
+  await ResourceAllocation.deleteMany({});
+
+  const project = await Project.findById(projectId);
+  assert.ok(project);
+
+  project.projectMembers.splice(0, project.projectMembers.length);
+  project.projectMembers.push({
+    userId: developerId,
+    addedBy: actorId,
+    addedAt: new Date(),
+  });
+  await project.save();
+
+  const allocation = await ResourceAllocation.create({
+    userId: developerId,
+    projectId,
+    allocatedHours: 20,
+    startDate: new Date('2026-06-01'),
+    endDate: new Date('2026-06-30'),
+    status: ResourceAllocationStatus.RELEASED,
+    createdBy: actorId,
+  });
+
+  const updatedProject = await removeProjectMember(
+    projectId.toString(),
+    developerId.toString(),
+    actorId.toString(),
+    UserRole.SUPER_ADMIN,
+  );
+
+  assert.equal(updatedProject.projectMembers.length, 0);
+
+  const preservedAllocation = await ResourceAllocation.findById(
+    allocation._id,
+  );
+
+  assert.ok(preservedAllocation);
+  assert.equal(
+    preservedAllocation.status,
+    ResourceAllocationStatus.RELEASED,
+  );
+});
+
+test('allows removing a developer with a completed resource allocation', async () => {
+  await TaskAssignment.deleteMany({});
+  await Task.deleteMany({});
+  await ResourceAllocation.deleteMany({});
+
+  const project = await Project.findById(projectId);
+  assert.ok(project);
+
+  project.projectMembers.splice(0, project.projectMembers.length);
+  project.projectMembers.push({
+    userId: developerId,
+    addedBy: actorId,
+    addedAt: new Date(),
+  });
+  await project.save();
+
+  const allocation = await ResourceAllocation.create({
+    userId: developerId,
+    projectId,
+    allocatedHours: 20,
+    startDate: new Date('2026-06-01'),
+    endDate: new Date('2026-06-30'),
+    status: ResourceAllocationStatus.COMPLETED,
+    createdBy: actorId,
+  });
+
+  const updatedProject = await removeProjectMember(
+    projectId.toString(),
+    developerId.toString(),
+    actorId.toString(),
+    UserRole.SUPER_ADMIN,
+  );
+
+  assert.equal(updatedProject.projectMembers.length, 0);
+
+  const preservedAllocation = await ResourceAllocation.findById(
+    allocation._id,
+  );
+
+  assert.ok(preservedAllocation);
+  assert.equal(
+    preservedAllocation.status,
+    ResourceAllocationStatus.COMPLETED,
   );
 });

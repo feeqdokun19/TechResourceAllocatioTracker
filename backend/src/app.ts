@@ -6,6 +6,7 @@ import cookieParser from 'cookie-parser';
 import authRoutes from './modules/auth/routes/auth.routes.js';
 import departmentRoutes from './modules/departments/routes/department.routes.js';
 import projectRoutes from './modules/projects/routes/project.routes.js';
+import taskRoutes from './modules/tasks/routes/task.routes.js';
 import userRoutes from './modules/users/routes/user.routes.js';
 import devRoutes from './modules/dev/routes/dev.routes.js';
 
@@ -15,6 +16,8 @@ const app = express();
 app.use(helmet());
 
 app.use(cookieParser());
+
+app.use('/api/v1/tasks', taskRoutes);
 
 app.use(
   cors({

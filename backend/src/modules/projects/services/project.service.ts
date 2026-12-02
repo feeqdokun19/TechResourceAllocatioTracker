@@ -14,10 +14,21 @@ import User, {
 
 import Project from '../models/project.model.js';
 
+import { canUserViewProject } from './project-access.service.js';
+
 import ProjectPermissionModel, {
   ProjectPermission,
 } from '../models/project-permission.model.js';
 
+import Task from '../../tasks/models/task.model.js';
+
+import TaskAssignment, {
+  TaskAssignmentStatus,
+} from '../../tasks/models/task-assignment.model.js';
+
+import ResourceAllocation, {
+  ResourceAllocationStatus,
+} from '../../resources/models/resource-allocation.model.js';
 
 import type {
   ProjectAccessUser,
@@ -275,20 +286,31 @@ export const updateProject = async (
       }
 
       if (actorRole === UserRole.MINI_ADMIN) {
-        const permission = await ProjectPermissionModel.findOne({
-          projectId: projectObjectId,
-          userId: actorObjectId,
-          permission: ProjectPermission.UPDATE_PROJECT_DETAILS,
-          revokedAt: null,
-        }).session(session);
+  const canView = await canUserViewProject(
+    actorId,
+    projectId,
+    session,
+  );
 
-        if (!permission) {
-          throw new Error(
-            'You do not have permission to update this project.',
-          );
-        }
-      }
+  if (!canView) {
+    throw new Error(
+      'You must have active VIEW_PROJECT permission to manage this project.',
+    );
+  }
 
+  const permission = await ProjectPermissionModel.findOne({
+    projectId: projectObjectId,
+    userId: actorObjectId,
+    permission: ProjectPermission.UPDATE_PROJECT_DETAILS,
+    revokedAt: null,
+  }).session(session);
+
+  if (!permission) {
+    throw new Error(
+      'You do not have permission to update this project.',
+    );
+  }
+}
 
       const proposedStartDate = input.startDate ?? project.startDate;
 const proposedTargetEndDate =
@@ -389,19 +411,31 @@ export const addProjectMember = async (
       }
 
       if (actorRole === UserRole.MINI_ADMIN) {
-        const permission = await ProjectPermissionModel.findOne({
-          projectId: projectObjectId,
-          userId: actorObjectId,
-          permission: ProjectPermission.MANAGE_PROJECT_MEMBERS,
-          revokedAt: null,
-        }).session(session);
+  const canView = await canUserViewProject(
+    actorId,
+    projectId,
+    session,
+  );
 
-        if (!permission) {
-          throw new Error(
-            'You do not have permission to manage project members.',
-          );
-        }
-      }
+  if (!canView) {
+    throw new Error(
+      'You must have active VIEW_PROJECT permission to manage this project.',
+    );
+  }
+
+  const permission = await ProjectPermissionModel.findOne({
+    projectId: projectObjectId,
+    userId: actorObjectId,
+    permission: ProjectPermission.MANAGE_PROJECT_MEMBERS,
+    revokedAt: null,
+  }).session(session);
+
+  if (!permission) {
+    throw new Error(
+      'You do not have permission to manage project members.',
+    );
+  }
+}
 
       const member = await User.findById(memberObjectId)
         .select('role accountStatus employmentStatus')
@@ -516,20 +550,32 @@ export const removeProjectMember = async (
         throw new Error('Project not found.');
       }
 
-      if (actorRole === UserRole.MINI_ADMIN) {
-        const permission = await ProjectPermissionModel.findOne({
-          projectId: projectObjectId,
-          userId: actorObjectId,
-          permission: ProjectPermission.MANAGE_PROJECT_MEMBERS,
-          revokedAt: null,
-        }).session(session);
+       if (actorRole === UserRole.MINI_ADMIN) {
+  const canView = await canUserViewProject(
+    actorId,
+    projectId,
+    session,
+  );
 
-        if (!permission) {
-          throw new Error(
-            'You do not have permission to manage project members.',
-          );
-        }
-      }
+  if (!canView) {
+    throw new Error(
+      'You must have active VIEW_PROJECT permission to manage this project.',
+    );
+  }
+
+  const permission = await ProjectPermissionModel.findOne({
+    projectId: projectObjectId,
+    userId: actorObjectId,
+    permission: ProjectPermission.MANAGE_PROJECT_MEMBERS,
+    revokedAt: null,
+  }).session(session);
+
+  if (!permission) {
+    throw new Error(
+      'You do not have permission to manage project members.',
+    );
+  }
+}
 
       const memberIndex = project.projectMembers.findIndex(
 
@@ -551,7 +597,55 @@ export const removeProjectMember = async (
         );
       }
 
+            // Prevent removing developers who still have unresolved
+      // task assignments in this project.
+      const projectTasks = await Task.find({
+        projectId: projectObjectId,
+      })
+        .select('_id')
+        .session(session)
+        .lean();
+
+      const projectTaskIds = projectTasks.map(
+        (task) => task._id,
+      );
+
+      if (projectTaskIds.length > 0) {
+        const unresolvedAssignment = await TaskAssignment.findOne({
+          taskId: { $in: projectTaskIds },
+          userId: memberObjectId,
+          unassignedAt: null,
+          status: {
+            $ne: TaskAssignmentStatus.COMPLETED,
+          },
+        })
+          .select('_id status')
+          .session(session)
+          .lean();
+
+        if (unresolvedAssignment) {
+          throw new Error(
+            'Developer cannot be removed while they have unresolved task assignments. Complete or unassign all active assignments first.',
+          );
+        }
+      }
+
       project.projectMembers.splice(memberIndex, 1);
+
+      const activeAllocation = await ResourceAllocation.findOne({
+          projectId: projectObjectId,
+          userId: memberObjectId,
+          status: ResourceAllocationStatus.ACTIVE,
+        })
+          .select('_id')
+          .session(session)
+          .lean();
+
+        if (activeAllocation) {
+          throw new Error(
+            'Developer cannot be removed while they have an active resource allocation on this project. Release or complete the allocation first.',
+          );
+        }
 
       await project.save({ session });
 

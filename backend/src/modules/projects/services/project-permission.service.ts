@@ -37,34 +37,11 @@ interface ManageProjectPermissionInput {
 const validatePermissionManager = (
   actorRole: UserRole,
 ): void => {
-  if (
-    actorRole !== UserRole.SUPER_ADMIN &&
-    actorRole !== UserRole.ADMIN
-  ) {
+  if (!canManageProjectPermissions(actorRole)) {
     throw new Error(
       'Only SUPER_ADMIN and ADMIN can manage project permissions.',
     );
   }
-};
-
-const validateRecipientPermission = (
-  recipientRole: UserRole,
-  permission: ProjectPermission,
-): void => {
-  if (recipientRole === UserRole.MINI_ADMIN) {
-    return;
-  }
-
-  if (
-    recipientRole === UserRole.STAKEHOLDER &&
-    permission === ProjectPermission.VIEW_PROJECT
-  ) {
-    return;
-  }
-
-  throw new Error(
-    'This permission is not allowed for the recipient role.',
-  );
 };
 
 const validateObjectIds = (
@@ -81,6 +58,14 @@ const validateObjectIds = (
   }
 };
 
+const validateProjectPermission = (
+  permission: ProjectPermission,
+): void => {
+  if (!Object.values(ProjectPermission).includes(permission)) {
+    throw new Error('Invalid project permission.');
+  }
+};
+
 export const grantProjectPermission = async (
   input: ManageProjectPermissionInput,
   requestContext?: {
@@ -88,6 +73,7 @@ export const grantProjectPermission = async (
     userAgent?: string;
   },
 ) => {
+  validatePermissionManager(input.actorRole);
 
   validateObjectIds(
     input.projectId,
@@ -95,9 +81,7 @@ export const grantProjectPermission = async (
     input.actorId,
   );
 
-  if (!Object.values(ProjectPermission).includes(input.permission)) {
-    throw new Error('Invalid project permission.');
-  }
+  validateProjectPermission(input.permission);
 
   const session = await mongoose.startSession();
 
@@ -129,16 +113,16 @@ export const grantProjectPermission = async (
         );
       }
 
-if (
-  !isProjectPermissionAllowedForRecipient(
-    recipient.role,
-    input.permission,
-  )
-) {
-  throw new Error(
-    'This permission is not allowed for the recipient role.',
-  );
-}
+      if (
+        !isProjectPermissionAllowedForRecipient(
+          recipient.role,
+          input.permission,
+        )
+      ) {
+        throw new Error(
+          'This permission is not allowed for the recipient role.',
+        );
+      }
 
       const existingGrant = await ProjectPermissionModel.findOne({
         projectId: input.projectId,
@@ -154,8 +138,8 @@ if (
       }
 
       const [permission] = await ProjectPermissionModel.create(
-  [
-    {
+        [
+          {
             projectId: project._id,
             userId: recipient._id,
             permission: input.permission,
@@ -225,11 +209,7 @@ export const revokeProjectPermission = async (
     userAgent?: string;
   },
 ) => {
-if (!canManageProjectPermissions(input.actorRole)) {
-  throw new Error(
-    'Only SUPER_ADMIN and ADMIN can manage project permissions.',
-  );
-}
+  validatePermissionManager(input.actorRole);
 
   validateObjectIds(
     input.projectId,
@@ -237,9 +217,7 @@ if (!canManageProjectPermissions(input.actorRole)) {
     input.actorId,
   );
 
-  if (!Object.values(ProjectPermission).includes(input.permission)) {
-    throw new Error('Invalid project permission.');
-  }
+  validateProjectPermission(input.permission);
 
   const reason = input.revocationReason?.trim() ?? '';
 

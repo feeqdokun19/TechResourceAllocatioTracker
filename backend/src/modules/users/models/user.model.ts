@@ -57,6 +57,7 @@ managerId?: mongoose.Types.ObjectId | null;
   activatedAt?: Date | null;
 
   weeklyCapacityHours: number;
+  allocationRevision: number;
 
   lastLoginAt?: Date;
   passwordChangedAt?: Date;
@@ -166,6 +167,14 @@ const userSchema = new Schema<IUser>(
       min: 0,
       max: 168,
     },
+
+    allocationRevision: {
+  type: Number,
+  required: true,
+  default: 0,
+  min: 0,
+  select: false,
+},
 
     lastLoginAt: {
       type: Date,

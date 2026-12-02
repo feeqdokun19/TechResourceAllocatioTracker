@@ -1,3 +1,4 @@
+
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -5,6 +6,11 @@ import {
   UserRole,
   ManagerScope,
 } from '../../src/modules/users/models/user.model.js';
+
+
+import {
+  ProjectPermission,
+} from '../../src/modules/projects/models/project-permission.model.js';
 
 import {
   canViewProject,
@@ -107,6 +113,42 @@ test('MINI_ADMIN is denied without delegated access', () => {
 
 test('STAKEHOLDER is denied without explicit project authorisation', () => {
   const user = createUser({ role: UserRole.STAKEHOLDER });
+
+  assert.equal(canViewProject(user, project), false);
+});
+
+test('MINI_ADMIN can view a project with VIEW_PROJECT permission', () => {
+  const user = createUser({
+    role: UserRole.MINI_ADMIN,
+    delegatedPermissions: [ProjectPermission.VIEW_PROJECT],
+  });
+
+  assert.equal(canViewProject(user, project), true);
+});
+
+test('MINI_ADMIN cannot view a project with only MANAGE_TASKS permission', () => {
+  const user = createUser({
+    role: UserRole.MINI_ADMIN,
+    delegatedPermissions: [ProjectPermission.MANAGE_TASKS],
+  });
+
+  assert.equal(canViewProject(user, project), false);
+});
+
+test('STAKEHOLDER can view a project with VIEW_PROJECT permission', () => {
+  const user = createUser({
+    role: UserRole.STAKEHOLDER,
+    delegatedPermissions: [ProjectPermission.VIEW_PROJECT],
+  });
+
+  assert.equal(canViewProject(user, project), true);
+});
+
+test('STAKEHOLDER cannot view a project without VIEW_PROJECT permission', () => {
+  const user = createUser({
+    role: UserRole.STAKEHOLDER,
+    delegatedPermissions: [],
+  });
 
   assert.equal(canViewProject(user, project), false);
 });

@@ -22,6 +22,17 @@ import {
   revokeProjectPermissionController,
   updateProjectController,
 } from '../controllers/project.controller.js';
+
+import {
+  grantTaskApprovalDelegationController,
+  revokeTaskApprovalDelegationController,
+} from '../controllers/task-approval-delegation.controller.js';
+
+import {
+  approveTaskSubmissionController,
+  rejectTaskSubmissionController,
+} from '../controllers/task-submission-review.controller.js';
+
 const router = Router();
 
 // Project creation: SUPER_ADMIN and ADMIN only.
@@ -53,6 +64,35 @@ router.delete(
   authenticate,
   authorize(UserRole.SUPER_ADMIN, UserRole.ADMIN),
   revokeProjectPermissionController,
+);
+
+// Grant project-specific task approval delegation: SUPER_ADMIN and ADMIN only.
+router.post(
+  '/:projectId/task-approval-delegations',
+  authenticate,
+  authorize(UserRole.SUPER_ADMIN, UserRole.ADMIN),
+  grantTaskApprovalDelegationController,
+);
+
+// Revoke project-specific task approval delegation: SUPER_ADMIN and ADMIN only.
+router.delete(
+  '/:projectId/task-approval-delegations/:userId',
+  authenticate,
+  authorize(UserRole.SUPER_ADMIN, UserRole.ADMIN),
+  revokeTaskApprovalDelegationController,
+);
+
+// Review task submissions using the project's approval policy.
+router.post(
+  '/:projectId/task-submissions/:submissionId/approve',
+  authenticate,
+  approveTaskSubmissionController,
+);
+
+router.post(
+  '/:projectId/task-submissions/:submissionId/reject',
+  authenticate,
+  rejectTaskSubmissionController,
 );
 
 router.patch(

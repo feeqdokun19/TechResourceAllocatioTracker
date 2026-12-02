@@ -6,7 +6,10 @@ export enum ProjectPermission {
   UPDATE_PROJECT_DETAILS = 'UPDATE_PROJECT_DETAILS',
   UPDATE_PROJECT_PROGRESS = 'UPDATE_PROJECT_PROGRESS',
   MANAGE_PROJECT_MEMBERS = 'MANAGE_PROJECT_MEMBERS',
+  MANAGE_TASKS = 'MANAGE_TASKS',
+  APPROVE_TASKS = 'APPROVE_TASKS',
 }
+
 
 export interface IProjectPermission extends Document {
   projectId: mongoose.Types.ObjectId;

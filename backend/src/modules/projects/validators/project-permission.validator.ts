@@ -6,6 +6,8 @@ const projectPermissionValues = [
   'UPDATE_PROJECT_DETAILS',
   'UPDATE_PROJECT_PROGRESS',
   'MANAGE_PROJECT_MEMBERS',
+  'MANAGE_TASKS',
+  'APPROVE_TASKS',
 ] as const;
 
 export const grantProjectPermissionSchema = z
