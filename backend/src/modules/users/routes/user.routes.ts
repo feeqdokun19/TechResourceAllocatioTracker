@@ -11,6 +11,11 @@ import {
 } from '../controllers/administrative-user.controller.js';
 
 import {
+  getResourceProfileController,
+  updateResourceProfileController,
+} from '../controllers/resource-profile.controller.js';
+
+import {
   activateAdministrativeAccountController,
 } from '../controllers/account-activation.controller.js';
 
@@ -39,4 +44,25 @@ router.patch(
   activateAdministrativeAccountController,
 );
 
+/**
+ * Professional resource profile routes.
+ *
+ * Authentication is required.
+ * The resource profile policy enforces role-based
+ * and department-based access within the service layer.
+ */
+
+// Retrieve a professional profile.
+router.get(
+  '/:userId/profile',
+  authenticate,
+  getResourceProfileController,
+);
+
+// Create or update a professional profile.
+router.patch(
+  '/:userId/profile',
+  authenticate,
+  updateResourceProfileController,
+);
 export default router;

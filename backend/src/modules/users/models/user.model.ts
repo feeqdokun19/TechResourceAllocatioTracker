@@ -35,6 +35,31 @@ export enum ManagerScope {
   DEPARTMENTAL = 'DEPARTMENTAL',
 }
 
+export interface IProfessionalEducation {
+  institution: string;
+  qualification: string;
+  fieldOfStudy?: string;
+  startYear?: number;
+  endYear?: number;
+}
+
+export interface IProfessionalCertification {
+  name: string;
+  issuingOrganization: string;
+  issueDate?: Date;
+  expiryDate?: Date | null;
+  credentialId?: string;
+}
+
+export interface IProfessionalProfile {
+  professionalSummary?: string;
+  yearsOfExperience?: number;
+  highestQualification?: string;
+  education: IProfessionalEducation[];
+  certifications: IProfessionalCertification[];
+  profileCompletedAt?: Date | null;
+}
+
 export interface IUser extends Document {
   firstName: string;
   lastName: string;
@@ -45,7 +70,8 @@ export interface IUser extends Document {
   departmentId?: mongoose.Types.ObjectId | null;
   role: UserRole;
   designation: string;
-managerId?: mongoose.Types.ObjectId | null;
+  professionalProfile?: IProfessionalProfile;
+  managerId?: mongoose.Types.ObjectId | null;
 
   managerScope?: ManagerScope;
 
@@ -62,6 +88,130 @@ managerId?: mongoose.Types.ObjectId | null;
   lastLoginAt?: Date;
   passwordChangedAt?: Date;
 }
+
+const professionalEducationSchema =
+  new Schema<IProfessionalEducation>(
+    {
+      institution: {
+        type: String,
+        required: true,
+        trim: true,
+        minlength: 2,
+        maxlength: 150,
+      },
+
+      qualification: {
+        type: String,
+        required: true,
+        trim: true,
+        minlength: 2,
+        maxlength: 150,
+      },
+
+      fieldOfStudy: {
+        type: String,
+        trim: true,
+        maxlength: 150,
+        default: undefined,
+      },
+
+      startYear: {
+        type: Number,
+        min: 1900,
+        max: 2100,
+        default: undefined,
+      },
+
+      endYear: {
+        type: Number,
+        min: 1900,
+        max: 2100,
+        default: undefined,
+      },
+    },
+    { _id: true },
+  );
+
+const professionalCertificationSchema =
+  new Schema<IProfessionalCertification>(
+    {
+      name: {
+        type: String,
+        required: true,
+        trim: true,
+        minlength: 2,
+        maxlength: 150,
+      },
+
+      issuingOrganization: {
+        type: String,
+        required: true,
+        trim: true,
+        minlength: 2,
+        maxlength: 150,
+      },
+
+      issueDate: {
+        type: Date,
+        default: undefined,
+      },
+
+      expiryDate: {
+        type: Date,
+        default: null,
+      },
+
+      credentialId: {
+        type: String,
+        trim: true,
+        maxlength: 100,
+        default: undefined,
+      },
+    },
+    { _id: true },
+  );
+
+const professionalProfileSchema =
+  new Schema<IProfessionalProfile>(
+    {
+      professionalSummary: {
+        type: String,
+        trim: true,
+        maxlength: 2000,
+        default: '',
+      },
+
+      yearsOfExperience: {
+        type: Number,
+        min: 0,
+        max: 80,
+        default: undefined,
+      },
+
+      highestQualification: {
+        type: String,
+        trim: true,
+        maxlength: 150,
+        default: '',
+      },
+
+      education: {
+        type: [professionalEducationSchema],
+        default: [],
+      },
+
+      certifications: {
+        type: [professionalCertificationSchema],
+        default: [],
+      },
+
+      profileCompletedAt: {
+        type: Date,
+        default: null,
+      },
+    },
+    { _id: false },
+  );
 
 const userSchema = new Schema<IUser>(
   {
@@ -117,6 +267,11 @@ const userSchema = new Schema<IUser>(
       type: String,
       required: true,
       trim: true,
+    },
+
+    professionalProfile: {
+      type: professionalProfileSchema,
+      default: () => ({}),
     },
 
     managerId: {
