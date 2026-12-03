@@ -10,6 +10,7 @@ import taskRoutes from './modules/tasks/routes/task.routes.js';
 import userRoutes from './modules/users/routes/user.routes.js';
 import devRoutes from './modules/dev/routes/dev.routes.js';
 import skillRoutes from './modules/skills/routes/skill.routes.js';
+import resourceRoutes from './modules/resources/routes/resource.routes.js';
 
 const app = express();
 
@@ -23,6 +24,8 @@ app.use(express.json({ limit: '1mb' }));
 app.use('/api/v1/tasks', taskRoutes);
 
 app.use('/api/v1/skills', skillRoutes);
+
+app.use('/api/v1/resources', resourceRoutes);
 
 app.use(
   cors({
