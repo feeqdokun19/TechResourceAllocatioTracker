@@ -9,6 +9,7 @@ import projectRoutes from './modules/projects/routes/project.routes.js';
 import taskRoutes from './modules/tasks/routes/task.routes.js';
 import userRoutes from './modules/users/routes/user.routes.js';
 import devRoutes from './modules/dev/routes/dev.routes.js';
+import skillRoutes from './modules/skills/routes/skill.routes.js';
 
 const app = express();
 
@@ -17,7 +18,11 @@ app.use(helmet());
 
 app.use(cookieParser());
 
+app.use(express.json({ limit: '1mb' }));
+
 app.use('/api/v1/tasks', taskRoutes);
+
+app.use('/api/v1/skills', skillRoutes);
 
 app.use(
   cors({
@@ -25,8 +30,6 @@ app.use(
     credentials: true,
   }),
 );
-
-app.use(express.json({ limit: '1mb' }));
 
 // API routes
 app.use('/api/v1/auth', authRoutes);
