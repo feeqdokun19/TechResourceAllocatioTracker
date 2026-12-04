@@ -11,6 +11,7 @@ import userRoutes from './modules/users/routes/user.routes.js';
 import devRoutes from './modules/dev/routes/dev.routes.js';
 import skillRoutes from './modules/skills/routes/skill.routes.js';
 import resourceRoutes from './modules/resources/routes/resource.routes.js';
+import notificationRoutes from './modules/notifications/routes/notification.routes.js';
 
 const app = express();
 
@@ -26,6 +27,8 @@ app.use('/api/v1/tasks', taskRoutes);
 app.use('/api/v1/skills', skillRoutes);
 
 app.use('/api/v1/resources', resourceRoutes);
+
+app.use('/api/v1/notifications', notificationRoutes);
 
 app.use(
   cors({

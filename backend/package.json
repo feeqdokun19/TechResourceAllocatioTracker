@@ -6,8 +6,10 @@
   "scripts": {
     "test": "node --import dotenv/config --import tsx --test --test-concurrency=1 \"tests/**/*.test.ts\"",
     "dev": "tsx watch src/server.ts",
+    "dev:worker": "tsx watch src/modules/notifications/workers/email.worker.ts",
     "build": "tsc -p tsconfig.json",
     "start": "node dist/server.js",
+    "start:worker": "node dist/modules/notifications/workers/email.worker.js",
     "typecheck": "tsc --noEmit"
   },
   "keywords": [],
@@ -24,6 +26,7 @@
     "helmet": "^8.3.0",
     "jsonwebtoken": "^9.0.3",
     "mongoose": "^9.12.3",
+    "nodemailer": "^10.6.3",
     "pino": "^10.4.0",
     "pino-http": "^11.0.0",
     "zod": "^4.6.7"
@@ -34,6 +37,7 @@
     "@types/express": "^5.0.6",
     "@types/jsonwebtoken": "^9.0.10",
     "@types/node": "^26.6.6",
+    "@types/nodemailer": "^8.0.2",
     "@types/supertest": "^7.2.1",
     "supertest": "^7.3.2",
     "tsx": "^4.23.15",

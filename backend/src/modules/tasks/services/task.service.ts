@@ -6,9 +6,7 @@ import User, {
   UserRole,
 } from '../../users/models/user.model.js';
 
-import Project, {
-  ProjectStatus,
-} from '../../projects/models/project.model.js';
+import Project, { ProjectStatus } from '../../projects/models/project.model.js';
 
 import ProjectPermissionModel, {
   ProjectPermission,
@@ -32,13 +30,16 @@ import Task, {
   type ITask,
 } from '../models/task.model.js';
 
-import {
-  ActivityAction,
-} from '../../audit/models/activity-log.model.js';
+import { ActivityAction } from '../../audit/models/activity-log.model.js';
+
+import { createActivityLog } from '../../audit/services/activity-log.service.js';
+
+import { createNotification } from '../../notifications/services/notification.service.js';
 
 import {
-  createActivityLog,
-} from '../../audit/services/activity-log.service.js';
+  NotificationCategory,
+  NotificationEventType,
+} from '../../notifications/models/notification.model.js';
 
 export interface CreateTaskInput {
   projectId: string;
@@ -56,10 +57,7 @@ export interface AssignDeveloperToTaskInput {
   estimatedHours?: number | null;
 }
 
-export const createTask = async (
-  input: CreateTaskInput,
-  actorId: string,
-) => {
+export const createTask = async (input: CreateTaskInput, actorId: string) => {
   // Validate the supplied IDs.
   if (!mongoose.isValidObjectId(actorId)) {
     throw new Error('Invalid task creator ID.');
@@ -69,10 +67,7 @@ export const createTask = async (
     throw new Error('Invalid project ID.');
   }
 
-  if (
-    input.parentTaskId &&
-    !mongoose.isValidObjectId(input.parentTaskId)
-  ) {
+  if (input.parentTaskId && !mongoose.isValidObjectId(input.parentTaskId)) {
     throw new Error('Invalid parent task ID.');
   }
 
@@ -167,9 +162,7 @@ export const createTask = async (
         }
 
         default:
-          throw new Error(
-            'You are not authorized to create tasks.',
-          );
+          throw new Error('You are not authorized to create tasks.');
       }
 
       // If a parent task is supplied, it must belong to this project.
@@ -296,7 +289,7 @@ export const assignDeveloperToTask = async (
 
       // Retrieve the project and its existing members.
       const project = await Project.findById(task.projectId)
-        .select('ownerId status projectMembers')
+        .select('ownerId status projectMembers name')
         .session(session);
 
       if (!project) {
@@ -366,7 +359,7 @@ export const assignDeveloperToTask = async (
 
       // Retrieve and verify the target developer.
       const developer = await User.findById(input.developerId)
-        .select('role accountStatus employmentStatus')
+        .select('role accountStatus employmentStatus email')
         .session(session);
 
       if (!developer) {
@@ -388,8 +381,7 @@ export const assignDeveloperToTask = async (
 
       // The developer must already be a member of this project.
       const isProjectMember = project.projectMembers.some(
-        (member) =>
-          member.userId.toString() === developer._id.toString(),
+        (member) => member.userId.toString() === developer._id.toString(),
       );
 
       if (!isProjectMember) {
@@ -435,6 +427,36 @@ export const assignDeveloperToTask = async (
             estimatedHours: assignment.estimatedHours,
             status: assignment.status,
           },
+        },
+        session,
+      );
+
+      const message = `You have been assigned to the task "${task.title}" in project "${project.name}".`;
+
+      await createNotification(
+        {
+          recipientId: developer._id,
+          category: NotificationCategory.TASKS,
+          eventType: NotificationEventType.TASK_ASSIGNMENT_CREATED,
+          title: 'New task assignment',
+          message,
+          entityType: 'TASK_ASSIGNMENT',
+          entityId: assignment._id,
+          actionUrl: `/tasks/${task._id}`,
+          metadata: {
+            taskId: task._id.toString(),
+            projectId: project._id.toString(),
+            assignmentId: assignment._id.toString(),
+          },
+          idempotencyKey: `task-assignment-created:${assignment._id}`,
+          email: developer.email
+            ? {
+                recipientEmail: developer.email,
+                subject: 'You have been assigned a task',
+                template: 'task-assignment-created',
+                payload: { text: message },
+              }
+            : undefined,
         },
         session,
       );
@@ -494,8 +516,7 @@ export const unassignDeveloperFromTask = async (
   const session = await mongoose.startSession();
 
   try {
-    let updatedAssignment:
-      InstanceType<typeof TaskAssignment> | null = null;
+    let updatedAssignment: InstanceType<typeof TaskAssignment> | null = null;
 
     await session.withTransaction(async () => {
       const actor = await User.findById(actorId)
@@ -515,8 +536,9 @@ export const unassignDeveloperFromTask = async (
         );
       }
 
-      const assignment = await TaskAssignment.findById(input.assignmentId)
-        .session(session);
+      const assignment = await TaskAssignment.findById(
+        input.assignmentId,
+      ).session(session);
 
       if (!assignment) {
         throw new Error('Task assignment not found.');
@@ -527,7 +549,7 @@ export const unassignDeveloperFromTask = async (
       }
 
       const task = await Task.findById(assignment.taskId)
-        .select('projectId title')
+        .select('title status projectId')
         .session(session);
 
       if (!task) {
@@ -535,11 +557,19 @@ export const unassignDeveloperFromTask = async (
       }
 
       const project = await Project.findById(task.projectId)
-        .select('ownerId')
+        .select('ownerId name')
         .session(session);
 
       if (!project) {
         throw new Error('Project not found.');
+      }
+
+      const developer = await User.findById(assignment.userId)
+        .select('email')
+        .session(session);
+
+      if (!developer) {
+        throw new Error('Assigned developer not found.');
       }
 
       switch (actor.role) {
@@ -620,6 +650,37 @@ export const unassignDeveloperFromTask = async (
         session,
       );
 
+      const message = `You have been unassigned from the task "${task.title}" in project "${project.name}". Reason: ${reason}`;
+
+      await createNotification(
+        {
+          recipientId: assignment.userId,
+          category: NotificationCategory.TASKS,
+          eventType: NotificationEventType.TASK_ASSIGNMENT_UNASSIGNED,
+          title: 'Task assignment removed',
+          message,
+          entityType: 'TASK_ASSIGNMENT',
+          entityId: assignment._id,
+          actionUrl: `/tasks/${task._id}`,
+          metadata: {
+            taskId: task._id.toString(),
+            projectId: project._id.toString(),
+            assignmentId: assignment._id.toString(),
+            reason,
+          },
+          idempotencyKey: `task-assignment-unassigned:${assignment._id}`,
+          email: developer.email
+            ? {
+                recipientEmail: developer.email,
+                subject: 'You have been unassigned from a task',
+                template: 'task-assignment-unassigned',
+                payload: { text: message },
+              }
+            : undefined,
+        },
+        session,
+      );
+
       updatedAssignment = assignment;
     });
 
@@ -641,9 +702,7 @@ export interface SubmitTaskAssignmentInput {
 
 export interface UpdateTaskAssignmentStatusInput {
   assignmentId: string;
-  status:
-    | TaskAssignmentStatus.IN_PROGRESS
-    | TaskAssignmentStatus.BLOCKED;
+  status: TaskAssignmentStatus.IN_PROGRESS | TaskAssignmentStatus.BLOCKED;
   reason?: string;
 }
 
@@ -669,8 +728,7 @@ export const updateTaskAssignmentStatus = async (
   const session = await mongoose.startSession();
 
   try {
-    let updatedAssignment:
-      InstanceType<typeof TaskAssignment> | null = null;
+    let updatedAssignment: InstanceType<typeof TaskAssignment> | null = null;
 
     await session.withTransaction(async () => {
       const actor = await User.findById(actorId)
@@ -715,20 +773,12 @@ export const updateTaskAssignmentStatus = async (
         TaskAssignmentStatus,
         TaskAssignmentStatus[]
       > = {
-        [TaskAssignmentStatus.ASSIGNED]: [
-          TaskAssignmentStatus.IN_PROGRESS,
-        ],
-        [TaskAssignmentStatus.IN_PROGRESS]: [
-          TaskAssignmentStatus.BLOCKED,
-        ],
-        [TaskAssignmentStatus.BLOCKED]: [
-          TaskAssignmentStatus.IN_PROGRESS,
-        ],
+        [TaskAssignmentStatus.ASSIGNED]: [TaskAssignmentStatus.IN_PROGRESS],
+        [TaskAssignmentStatus.IN_PROGRESS]: [TaskAssignmentStatus.BLOCKED],
+        [TaskAssignmentStatus.BLOCKED]: [TaskAssignmentStatus.IN_PROGRESS],
         [TaskAssignmentStatus.SUBMITTED]: [],
         [TaskAssignmentStatus.COMPLETED]: [],
-        [TaskAssignmentStatus.REJECTED]: [
-          TaskAssignmentStatus.IN_PROGRESS,
-        ],
+        [TaskAssignmentStatus.REJECTED]: [TaskAssignmentStatus.IN_PROGRESS],
       };
 
       if (!allowedTransitions[previousStatus].includes(input.status)) {
@@ -738,7 +788,7 @@ export const updateTaskAssignmentStatus = async (
       }
 
       const task = await Task.findById(assignment.taskId)
-        .select('title status')
+        .select('title status projectId')
         .session(session);
 
       if (!task) {
@@ -778,8 +828,7 @@ export const updateTaskAssignmentStatus = async (
         const allAssignmentsBlocked =
           activeAssignments.length > 0 &&
           activeAssignments.every(
-            (item) =>
-              item.status === TaskAssignmentStatus.BLOCKED,
+            (item) => item.status === TaskAssignmentStatus.BLOCKED,
           );
 
         nextTaskStatus = allAssignmentsBlocked
@@ -791,6 +840,52 @@ export const updateTaskAssignmentStatus = async (
 
       if (task.status !== nextTaskStatus) {
         const previousTaskStatus = task.status;
+
+        const project = await Project.findById(task.projectId)
+          .select('ownerId')
+          .session(session);
+
+        if (!project) {
+          throw new Error('Project not found.');
+        }
+
+        const projectOwner = await User.findById(project.ownerId)
+          .select('email')
+          .session(session);
+
+        if (!projectOwner) {
+          throw new Error('Project owner not found.');
+        }
+
+        const message = `Task "${task.title}" status changed from ${previousTaskStatus} to ${nextTaskStatus}.`;
+
+        await createNotification(
+          {
+            recipientId: project.ownerId,
+            category: NotificationCategory.TASKS,
+            eventType: NotificationEventType.TASK_STATUS_CHANGED,
+            title: 'Task status updated',
+            message,
+            entityType: 'TASK',
+            entityId: task._id,
+            actionUrl: `/tasks/${task._id}`,
+            metadata: {
+              previousStatus: previousTaskStatus,
+              newStatus: nextTaskStatus,
+              assignmentId: assignment._id.toString(),
+            },
+            idempotencyKey: `task-status-changed:${task._id}:${nextTaskStatus}:${Date.now()}`,
+            email: projectOwner.email
+              ? {
+                  recipientEmail: projectOwner.email,
+                  subject: 'Task status updated',
+                  template: 'task-status-changed',
+                  payload: { text: message },
+                }
+              : undefined,
+          },
+          session,
+        );
 
         task.status = nextTaskStatus;
 
@@ -875,10 +970,7 @@ export const submitTaskAssignment = async (
     );
   }
 
-  if (
-    !Array.isArray(input.evidenceLinks) ||
-    input.evidenceLinks.length === 0
-  ) {
+  if (!Array.isArray(input.evidenceLinks) || input.evidenceLinks.length === 0) {
     throw new Error('At least one evidence link is required.');
   }
 
@@ -896,16 +988,15 @@ export const submitTaskAssignment = async (
   });
 
   if (!validEvidenceLinks) {
-    throw new Error(
-      'All evidence links must be valid HTTP or HTTPS URLs.',
-    );
+    throw new Error('All evidence links must be valid HTTP or HTTPS URLs.');
   }
 
   const session = await mongoose.startSession();
 
   try {
-    let createdSubmission:
-      InstanceType<typeof TaskAssignmentSubmission> | null = null;
+    let createdSubmission: InstanceType<
+      typeof TaskAssignmentSubmission
+    > | null = null;
 
     await session.withTransaction(async () => {
       const actor = await User.findById(actorId)
@@ -921,9 +1012,7 @@ export const submitTaskAssignment = async (
         actor.accountStatus !== AccountStatus.ACTIVE ||
         actor.employmentStatus !== EmploymentStatus.ACTIVE
       ) {
-        throw new Error(
-          'Only active developers can submit task assignments.',
-        );
+        throw new Error('Only active developers can submit task assignments.');
       }
 
       const assignment = await TaskAssignment.findById(
@@ -950,8 +1039,7 @@ export const submitTaskAssignment = async (
         );
       }
 
-      const task = await Task.findById(assignment.taskId)
-        .session(session);
+      const task = await Task.findById(assignment.taskId).session(session);
 
       if (!task) {
         throw new Error('Task not found.');
@@ -1009,8 +1097,7 @@ export const submitTaskAssignment = async (
       const allAssignmentsCompleted =
         activeAssignments.length > 0 &&
         activeAssignments.every(
-          (item) =>
-            item.status === TaskAssignmentStatus.COMPLETED,
+          (item) => item.status === TaskAssignmentStatus.COMPLETED,
         );
 
       const allWorkSubmitted =
@@ -1024,8 +1111,7 @@ export const submitTaskAssignment = async (
       const allAssignmentsBlocked =
         activeAssignments.length > 0 &&
         activeAssignments.every(
-          (item) =>
-            item.status === TaskAssignmentStatus.BLOCKED,
+          (item) => item.status === TaskAssignmentStatus.BLOCKED,
         );
 
       let nextTaskStatus: TaskStatus;
@@ -1095,6 +1181,52 @@ export const submitTaskAssignment = async (
             assignmentStatus: assignment.status,
             taskStatus: nextTaskStatus,
           },
+        },
+        session,
+      );
+
+      const project = await Project.findById(task.projectId)
+        .select('ownerId')
+        .session(session);
+
+      if (!project) {
+        throw new Error('Project not found.');
+      }
+
+      const projectOwner = await User.findById(project.ownerId)
+        .select('email')
+        .session(session);
+
+      if (!projectOwner) {
+        throw new Error('Project owner not found.');
+      }
+
+      const message = `Work has been submitted for review on task "${task.title}".`;
+
+      await createNotification(
+        {
+          recipientId: project.ownerId,
+          category: NotificationCategory.TASKS,
+          eventType: NotificationEventType.TASK_SUBMITTED,
+          title: 'Task submitted for review',
+          message,
+          entityType: 'TASK',
+          entityId: task._id,
+          actionUrl: `/tasks/${task._id}`,
+          metadata: {
+            taskId: task._id.toString(),
+            assignmentId: assignment._id.toString(),
+            submissionId: submission._id.toString(),
+          },
+          idempotencyKey: `task-submitted:${submission._id}`,
+          email: projectOwner.email
+            ? {
+                recipientEmail: projectOwner.email,
+                subject: 'Task submitted for review',
+                template: 'task-submitted',
+                payload: { text: message },
+              }
+            : undefined,
         },
         session,
       );

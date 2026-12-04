@@ -26,17 +26,18 @@ import TaskAssignmentSubmission, {
 
 import TaskStatusHistory from '../models/task-status-history.model.js';
 
-import Task, {
-  TaskStatus,
-} from '../models/task.model.js';
+import Task, { TaskStatus } from '../models/task.model.js';
+
+import { ActivityAction } from '../../audit/models/activity-log.model.js';
+
+import { createActivityLog } from '../../audit/services/activity-log.service.js';
+
+import { createNotification } from '../../notifications/services/notification.service.js';
 
 import {
-  ActivityAction,
-} from '../../audit/models/activity-log.model.js';
-
-import {
-  createActivityLog,
-} from '../../audit/services/activity-log.service.js';
+  NotificationCategory,
+  NotificationEventType,
+} from '../../notifications/models/notification.model.js';
 
 interface ReviewTaskSubmissionInput {
   projectId?: string;
@@ -56,10 +57,8 @@ const validateIds = (input: ReviewTaskSubmissionInput) => {
   if (
     !mongoose.isValidObjectId(input.submissionId) ||
     !mongoose.isValidObjectId(input.actorId) ||
-    (
-      input.projectId !== undefined &&
-      !mongoose.isValidObjectId(input.projectId)
-    )
+    (input.projectId !== undefined &&
+      !mongoose.isValidObjectId(input.projectId))
   ) {
     throw new Error('One or more supplied IDs are invalid.');
   }
@@ -74,13 +73,12 @@ const authorizeReviewer = async (
     actor.accountStatus !== AccountStatus.ACTIVE ||
     actor.employmentStatus !== EmploymentStatus.ACTIVE
   ) {
-    throw new Error('Reviewer must have an active account and active employment.');
+    throw new Error(
+      'Reviewer must have an active account and active employment.',
+    );
   }
 
-  if (
-    actor.role === UserRole.SUPER_ADMIN ||
-    actor.role === UserRole.ADMIN
-  ) {
+  if (actor.role === UserRole.SUPER_ADMIN || actor.role === UserRole.ADMIN) {
     return;
   }
 
@@ -118,19 +116,14 @@ const authorizeReviewer = async (
       projectId,
       userId: actor._id,
       permission: {
-        $in: [
-          ProjectPermission.VIEW_PROJECT,
-          ProjectPermission.APPROVE_TASKS,
-        ],
+        $in: [ProjectPermission.VIEW_PROJECT, ProjectPermission.APPROVE_TASKS],
       },
       revokedAt: null,
     })
       .select('permission')
       .session(session);
 
-    const granted = new Set(
-      permissions.map((item) => item.permission),
-    );
+    const granted = new Set(permissions.map((item) => item.permission));
 
     if (
       !granted.has(ProjectPermission.VIEW_PROJECT) ||
@@ -226,8 +219,7 @@ const recalculateTaskStatus = async (
       action: ActivityAction.TASK_STATUS_CHANGED,
       resourceType: 'TASK',
       resourceId: task._id,
-      description:
-        `Changed task status from ${previousStatus} to ${nextStatus}: ${task.title}`,
+      description: `Changed task status from ${previousStatus} to ${nextStatus}: ${task.title}`,
       metadata: {
         previousStatus,
         newStatus: nextStatus,
@@ -259,8 +251,9 @@ const reviewTaskSubmission = async (
   const session = await mongoose.startSession();
 
   try {
-    let reviewedSubmission:
-      InstanceType<typeof TaskAssignmentSubmission> | null = null;
+    let reviewedSubmission: InstanceType<
+      typeof TaskAssignmentSubmission
+    > | null = null;
 
     await session.withTransaction(async () => {
       const actor = await User.findById(input.actorId)
@@ -291,14 +284,20 @@ const reviewTaskSubmission = async (
         throw new Error('Task assignment not found.');
       }
 
+      const developer = await User.findById(assignment.userId)
+        .select('email')
+        .session(session);
+
+      if (!developer) {
+        throw new Error('Assigned developer not found.');
+      }
+
       if (assignment.unassignedAt) {
         throw new Error('This task assignment is no longer active.');
       }
 
       if (assignment.status !== TaskAssignmentStatus.SUBMITTED) {
-        throw new Error(
-          'Only submitted task assignments can be reviewed.',
-        );
+        throw new Error('Only submitted task assignments can be reviewed.');
       }
 
       const task = await Task.findById(assignment.taskId).session(session);
@@ -316,17 +315,15 @@ const reviewTaskSubmission = async (
 
       await authorizeReviewer(actor, task.projectId, session);
 
-      if (
-        submission.submittedBy.toString() !== assignment.userId.toString()
-      ) {
+      if (submission.submittedBy.toString() !== assignment.userId.toString()) {
         throw new Error(
           'Submission owner does not match the assigned developer.',
         );
       }
 
       if (actor._id.toString() === assignment.userId.toString()) {
-      throw new Error('Reviewers cannot review their own submissions.');
-    }
+        throw new Error('Reviewers cannot review their own submissions.');
+      }
 
       const reviewedAt = new Date();
       const previousAssignmentStatus = assignment.status;
@@ -395,8 +392,7 @@ const reviewTaskSubmission = async (
             assignmentId: assignment._id.toString(),
             submissionId: submission._id.toString(),
             developerId: assignment.userId.toString(),
-            rejectionReason:
-              decision === 'REJECT' ? rejectionReason : null,
+            rejectionReason: decision === 'REJECT' ? rejectionReason : null,
           },
           ipAddress: requestContext?.ipAddress,
           userAgent: requestContext?.userAgent,
@@ -414,6 +410,51 @@ const reviewTaskSubmission = async (
           : 'Task status updated following submission rejection.',
         session,
         reviewedAt,
+      );
+
+      const approved = decision === 'APPROVE';
+
+      const message = approved
+        ? `Your submission for task "${task.title}" has been approved.`
+        : `Your submission for task "${task.title}" has been rejected. Reason: ${rejectionReason}`;
+
+      await createNotification(
+        {
+          recipientId: assignment.userId,
+          category: NotificationCategory.TASKS,
+          eventType: approved
+            ? NotificationEventType.TASK_APPROVED
+            : NotificationEventType.TASK_REJECTED,
+          title: approved
+            ? 'Task submission approved'
+            : 'Task submission rejected',
+          message,
+          entityType: 'TASK_ASSIGNMENT_SUBMISSION',
+          entityId: submission._id,
+          actionUrl: `/tasks/${task._id}`,
+          metadata: {
+            taskId: task._id.toString(),
+            assignmentId: assignment._id.toString(),
+            submissionId: submission._id.toString(),
+            rejectionReason: approved ? null : rejectionReason,
+          },
+          idempotencyKey: approved
+            ? `task-submission-approved:${submission._id}`
+            : `task-submission-rejected:${submission._id}`,
+          email: developer.email
+            ? {
+                recipientEmail: developer.email,
+                subject: approved
+                  ? 'Your task submission was approved'
+                  : 'Your task submission was rejected',
+                template: approved
+                  ? 'task-submission-approved'
+                  : 'task-submission-rejected',
+                payload: { text: message },
+              }
+            : undefined,
+        },
+        session,
       );
 
       reviewedSubmission = submission;

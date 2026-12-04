@@ -10,13 +10,16 @@ import Project from '../../projects/models/project.model.js';
 
 import TaskApprovalDelegation from '../models/task-approval-delegation.model.js';
 
-import {
-  ActivityAction,
-} from '../../audit/models/activity-log.model.js';
+import { ActivityAction } from '../../audit/models/activity-log.model.js';
+
+import { createActivityLog } from '../../audit/services/activity-log.service.js';
+
+import { createNotification } from '../../notifications/services/notification.service.js';
 
 import {
-  createActivityLog,
-} from '../../audit/services/activity-log.service.js';
+  NotificationCategory,
+  NotificationEventType,
+} from '../../notifications/models/notification.model.js';
 
 interface ManageTaskApprovalDelegationInput {
   projectId: string;
@@ -76,12 +79,7 @@ export const grantTaskApprovalDelegation = async (
   input: ManageTaskApprovalDelegationInput,
   requestContext?: RequestContext,
 ) => {
-
-  validateObjectIds(
-    input.projectId,
-    input.delegatedUserId,
-    input.actorId,
-  );
+  validateObjectIds(input.projectId, input.delegatedUserId, input.actorId);
 
   const session = await mongoose.startSession();
 
@@ -89,21 +87,16 @@ export const grantTaskApprovalDelegation = async (
     let createdDelegation = null;
 
     await session.withTransaction(async () => {
-      const project = await Project.findById(input.projectId)
-        .session(session);
+      const project = await Project.findById(input.projectId).session(session);
 
       if (!project) {
         throw new Error('Project not found.');
       }
 
-      await authorizeProjectOwner(
-      project.ownerId,
-      input.actorId,
-      session,
-    );
+      await authorizeProjectOwner(project.ownerId, input.actorId, session);
 
       const recipient = await User.findById(input.delegatedUserId)
-        .select('role accountStatus employmentStatus')
+        .select('role accountStatus employmentStatus email')
         .session(session);
 
       if (!recipient) {
@@ -125,12 +118,11 @@ export const grantTaskApprovalDelegation = async (
         );
       }
 
-      const existingDelegation =
-        await TaskApprovalDelegation.findOne({
-          projectId: project._id,
-          delegatedUserId: recipient._id,
-          revokedAt: null,
-        }).session(session);
+      const existingDelegation = await TaskApprovalDelegation.findOne({
+        projectId: project._id,
+        delegatedUserId: recipient._id,
+        revokedAt: null,
+      }).session(session);
 
       if (existingDelegation) {
         throw new Error(
@@ -164,14 +156,38 @@ export const grantTaskApprovalDelegation = async (
           resourceType: 'PROJECT',
           resourceId: project._id,
           targetUserId: recipient._id,
-          description:
-            `Granted task approval delegation to ${recipient._id} for project ${project._id}.`,
+          description: `Granted task approval delegation to ${recipient._id} for project ${project._id}.`,
           metadata: {
             delegationId: delegation._id.toString(),
             delegatedUserId: recipient._id.toString(),
           },
           ipAddress: requestContext?.ipAddress,
           userAgent: requestContext?.userAgent,
+        },
+        session,
+      );
+
+      const message = `You have been granted task approval authority for project ${project.name}.`;
+
+      await createNotification(
+        {
+          recipientId: recipient._id,
+          category: NotificationCategory.TASKS,
+          eventType: NotificationEventType.TASK_APPROVAL_DELEGATION_GRANTED,
+          title: 'Task approval delegation granted',
+          message,
+          entityType: 'PROJECT',
+          entityId: project._id,
+          actionUrl: `/projects/${project._id}`,
+          idempotencyKey: `task-approval-delegation-granted:${delegation._id}`,
+          email: recipient.email
+            ? {
+                recipientEmail: recipient.email,
+                subject: 'Task approval delegation granted',
+                template: 'task-approval-delegation-granted',
+                payload: { text: message },
+              }
+            : undefined,
         },
         session,
       );
@@ -206,19 +222,12 @@ export const revokeTaskApprovalDelegation = async (
   },
   requestContext?: RequestContext,
 ) => {
-
-  validateObjectIds(
-    input.projectId,
-    input.delegatedUserId,
-    input.actorId,
-  );
+  validateObjectIds(input.projectId, input.delegatedUserId, input.actorId);
 
   const reason = input.revocationReason?.trim() ?? '';
 
   if (reason.length > 500) {
-    throw new Error(
-      'Revocation reason cannot exceed 500 characters.',
-    );
+    throw new Error('Revocation reason cannot exceed 500 characters.');
   }
 
   const session = await mongoose.startSession();
@@ -227,24 +236,23 @@ export const revokeTaskApprovalDelegation = async (
     let revokedDelegation = null;
 
     await session.withTransaction(async () => {
-      const project = await Project.findById(input.projectId)
-        .session(session);
+      const project = await Project.findById(input.projectId).session(session);
 
       if (!project) {
         throw new Error('Project not found.');
       }
 
-      await authorizeProjectOwner(
-      project.ownerId,
-      input.actorId,
-      session,
-    );
+      await authorizeProjectOwner(project.ownerId, input.actorId, session);
 
       const delegation = await TaskApprovalDelegation.findOne({
         projectId: project._id,
         delegatedUserId: input.delegatedUserId,
         revokedAt: null,
       }).session(session);
+
+      const recipient = await User.findById(input.delegatedUserId)
+        .select('email')
+        .session(session);
 
       if (!delegation) {
         throw new Error(
@@ -265,14 +273,38 @@ export const revokeTaskApprovalDelegation = async (
           resourceType: 'PROJECT',
           resourceId: project._id,
           targetUserId: delegation.delegatedUserId,
-          description:
-            `Revoked task approval delegation from ${delegation.delegatedUserId} for project ${project._id}.`,
+          description: `Revoked task approval delegation from ${delegation.delegatedUserId} for project ${project._id}.`,
           metadata: {
             delegationId: delegation._id.toString(),
             revocationReason: reason,
           },
           ipAddress: requestContext?.ipAddress,
           userAgent: requestContext?.userAgent,
+        },
+        session,
+      );
+
+      const message = `Your task approval delegation for project ${project.name} has been revoked.`;
+
+      await createNotification(
+        {
+          recipientId: delegation.delegatedUserId,
+          category: NotificationCategory.TASKS,
+          eventType: NotificationEventType.TASK_APPROVAL_DELEGATION_REVOKED,
+          title: 'Task approval delegation revoked',
+          message,
+          entityType: 'PROJECT',
+          entityId: project._id,
+          actionUrl: `/projects/${project._id}`,
+          idempotencyKey: `task-approval-delegation-revoked:${delegation._id}`,
+          email: recipient?.email
+            ? {
+                recipientEmail: recipient.email,
+                subject: 'Task approval delegation revoked',
+                template: 'task-approval-delegation-revoked',
+                payload: { text: message },
+              }
+            : undefined,
         },
         session,
       );
