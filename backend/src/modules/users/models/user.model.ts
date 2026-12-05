@@ -1,38 +1,38 @@
-import mongoose, { Document, Schema } from 'mongoose';
+import mongoose, { Document, Schema } from "mongoose";
 
 export enum UserRole {
-  SUPER_ADMIN = 'SUPER_ADMIN',
-  ADMIN = 'ADMIN',
-  MINI_ADMIN = 'MINI_ADMIN',
-  RESOURCE_MANAGER = 'RESOURCE_MANAGER',
-  DEVELOPER = 'DEVELOPER',
-  STAKEHOLDER = 'STAKEHOLDER',
+  SUPER_ADMIN = "SUPER_ADMIN",
+  ADMIN = "ADMIN",
+  MINI_ADMIN = "MINI_ADMIN",
+  RESOURCE_MANAGER = "RESOURCE_MANAGER",
+  DEVELOPER = "DEVELOPER",
+  STAKEHOLDER = "STAKEHOLDER",
 }
 
 export enum AccountStatus {
-  PENDING = 'PENDING',
-  ACTIVE = 'ACTIVE',
-  SUSPENDED = 'SUSPENDED',
-  DISABLED = 'DISABLED',
+  PENDING = "PENDING",
+  ACTIVE = "ACTIVE",
+  SUSPENDED = "SUSPENDED",
+  DISABLED = "DISABLED",
 }
 
 export enum EmploymentStatus {
-  ACTIVE = 'ACTIVE',
-  INACTIVE = 'INACTIVE',
-  TERMINATED = 'TERMINATED',
+  ACTIVE = "ACTIVE",
+  INACTIVE = "INACTIVE",
+  TERMINATED = "TERMINATED",
 }
 
 export enum AvailabilityStatus {
-  FREE = 'FREE',
-  PARTIALLY_ALLOCATED = 'PARTIALLY_ALLOCATED',
-  FULLY_ALLOCATED = 'FULLY_ALLOCATED',
-  OVERALLOCATED = 'OVERALLOCATED',
-  OOO = 'OOO',
+  FREE = "FREE",
+  PARTIALLY_ALLOCATED = "PARTIALLY_ALLOCATED",
+  FULLY_ALLOCATED = "FULLY_ALLOCATED",
+  OVERALLOCATED = "OVERALLOCATED",
+  OOO = "OOO",
 }
 
 export enum ManagerScope {
-  CENTRAL = 'CENTRAL',
-  DEPARTMENTAL = 'DEPARTMENTAL',
+  CENTRAL = "CENTRAL",
+  DEPARTMENTAL = "DEPARTMENTAL",
 }
 
 export interface IProfessionalEducation {
@@ -89,129 +89,126 @@ export interface IUser extends Document {
   passwordChangedAt?: Date;
 }
 
-const professionalEducationSchema =
-  new Schema<IProfessionalEducation>(
-    {
-      institution: {
-        type: String,
-        required: true,
-        trim: true,
-        minlength: 2,
-        maxlength: 150,
-      },
-
-      qualification: {
-        type: String,
-        required: true,
-        trim: true,
-        minlength: 2,
-        maxlength: 150,
-      },
-
-      fieldOfStudy: {
-        type: String,
-        trim: true,
-        maxlength: 150,
-        default: undefined,
-      },
-
-      startYear: {
-        type: Number,
-        min: 1900,
-        max: 2100,
-        default: undefined,
-      },
-
-      endYear: {
-        type: Number,
-        min: 1900,
-        max: 2100,
-        default: undefined,
-      },
+const professionalEducationSchema = new Schema<IProfessionalEducation>(
+  {
+    institution: {
+      type: String,
+      required: true,
+      trim: true,
+      minlength: 2,
+      maxlength: 150,
     },
-    { _id: true },
-  );
 
-const professionalCertificationSchema =
-  new Schema<IProfessionalCertification>(
-    {
-      name: {
-        type: String,
-        required: true,
-        trim: true,
-        minlength: 2,
-        maxlength: 150,
-      },
-
-      issuingOrganization: {
-        type: String,
-        required: true,
-        trim: true,
-        minlength: 2,
-        maxlength: 150,
-      },
-
-      issueDate: {
-        type: Date,
-        default: undefined,
-      },
-
-      expiryDate: {
-        type: Date,
-        default: null,
-      },
-
-      credentialId: {
-        type: String,
-        trim: true,
-        maxlength: 100,
-        default: undefined,
-      },
+    qualification: {
+      type: String,
+      required: true,
+      trim: true,
+      minlength: 2,
+      maxlength: 150,
     },
-    { _id: true },
-  );
 
-const professionalProfileSchema =
-  new Schema<IProfessionalProfile>(
-    {
-      professionalSummary: {
-        type: String,
-        trim: true,
-        maxlength: 2000,
-        default: '',
-      },
-
-      yearsOfExperience: {
-        type: Number,
-        min: 0,
-        max: 80,
-        default: undefined,
-      },
-
-      highestQualification: {
-        type: String,
-        trim: true,
-        maxlength: 150,
-        default: '',
-      },
-
-      education: {
-        type: [professionalEducationSchema],
-        default: [],
-      },
-
-      certifications: {
-        type: [professionalCertificationSchema],
-        default: [],
-      },
-
-      profileCompletedAt: {
-        type: Date,
-        default: null,
-      },
+    fieldOfStudy: {
+      type: String,
+      trim: true,
+      maxlength: 150,
+      default: undefined,
     },
-    { _id: false },
-  );
+
+    startYear: {
+      type: Number,
+      min: 1900,
+      max: 2100,
+      default: undefined,
+    },
+
+    endYear: {
+      type: Number,
+      min: 1900,
+      max: 2100,
+      default: undefined,
+    },
+  },
+  { _id: true },
+);
+
+const professionalCertificationSchema = new Schema<IProfessionalCertification>(
+  {
+    name: {
+      type: String,
+      required: true,
+      trim: true,
+      minlength: 2,
+      maxlength: 150,
+    },
+
+    issuingOrganization: {
+      type: String,
+      required: true,
+      trim: true,
+      minlength: 2,
+      maxlength: 150,
+    },
+
+    issueDate: {
+      type: Date,
+      default: undefined,
+    },
+
+    expiryDate: {
+      type: Date,
+      default: null,
+    },
+
+    credentialId: {
+      type: String,
+      trim: true,
+      maxlength: 100,
+      default: undefined,
+    },
+  },
+  { _id: true },
+);
+
+const professionalProfileSchema = new Schema<IProfessionalProfile>(
+  {
+    professionalSummary: {
+      type: String,
+      trim: true,
+      maxlength: 2000,
+      default: "",
+    },
+
+    yearsOfExperience: {
+      type: Number,
+      min: 0,
+      max: 80,
+      default: undefined,
+    },
+
+    highestQualification: {
+      type: String,
+      trim: true,
+      maxlength: 150,
+      default: "",
+    },
+
+    education: {
+      type: [professionalEducationSchema],
+      default: [],
+    },
+
+    certifications: {
+      type: [professionalCertificationSchema],
+      default: [],
+    },
+
+    profileCompletedAt: {
+      type: Date,
+      default: null,
+    },
+  },
+  { _id: false },
+);
 
 const userSchema = new Schema<IUser>(
   {
@@ -252,7 +249,7 @@ const userSchema = new Schema<IUser>(
 
     departmentId: {
       type: Schema.Types.ObjectId,
-      ref: 'Department',
+      ref: "Department",
       default: null,
     },
 
@@ -276,7 +273,7 @@ const userSchema = new Schema<IUser>(
 
     managerId: {
       type: Schema.Types.ObjectId,
-      ref: 'User',
+      ref: "User",
       default: null,
     },
 
@@ -292,9 +289,9 @@ const userSchema = new Schema<IUser>(
       default: AccountStatus.PENDING,
     },
 
-        activatedBy: {
+    activatedBy: {
       type: Schema.Types.ObjectId,
-      ref: 'User',
+      ref: "User",
       default: null,
     },
 
@@ -319,17 +316,17 @@ const userSchema = new Schema<IUser>(
       type: Number,
       required: true,
       default: 40,
-      min: 0,
+      min: Number.MIN_VALUE,
       max: 168,
     },
 
     allocationRevision: {
-  type: Number,
-  required: true,
-  default: 0,
-  min: 0,
-  select: false,
-},
+      type: Number,
+      required: true,
+      default: 0,
+      min: 0,
+      select: false,
+    },
 
     lastLoginAt: {
       type: Date,
@@ -359,11 +356,10 @@ userSchema.index(
     partialFilterExpression: {
       role: UserRole.SUPER_ADMIN,
     },
-    name: 'unique_super_admin_role',
+    name: "unique_super_admin_role",
   },
 );
 
-
-const User = mongoose.model<IUser>('User', userSchema);
+const User = mongoose.model<IUser>("User", userSchema);
 
 export default User;

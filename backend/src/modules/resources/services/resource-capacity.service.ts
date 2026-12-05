@@ -1,10 +1,9 @@
+import mongoose from "mongoose";
 
-import mongoose from 'mongoose';
-
-import User from '../../users/models/user.model.js';
+import User from "../../users/models/user.model.js";
 import ResourceAllocation, {
   ResourceAllocationStatus,
-} from '../models/resource-allocation.model.js';
+} from "../models/resource-allocation.model.js";
 
 interface CapacityEvent {
   timestamp: number;
@@ -18,7 +17,7 @@ export interface ResourceCapacitySummary {
   isOverallocated: boolean;
 }
 
-const calculateMaximumConcurrentAllocation = (
+export const calculateMaximumConcurrentAllocation = (
   allocations: Array<{
     allocatedHours: number;
     startDate: Date;
@@ -38,10 +37,7 @@ const calculateMaximumConcurrentAllocation = (
       rangeStart,
     );
 
-    const allocationEnd = Math.min(
-      allocation.endDate.getTime() + 1,
-      rangeEnd,
-    );
+    const allocationEnd = Math.min(allocation.endDate.getTime() + 1, rangeEnd);
 
     if (allocationStart >= allocationEnd) {
       continue;
@@ -94,14 +90,13 @@ export const getResourceCapacitySummary = async (
     Number.isNaN(startDate.getTime()) ||
     Number.isNaN(endDate.getTime()) ||
     (excludeAllocationId !== undefined &&
-    !mongoose.isValidObjectId(excludeAllocationId)) ||
+      !mongoose.isValidObjectId(excludeAllocationId)) ||
     startDate > endDate
   ) {
-    throw new Error('A valid employee and allocation period are required.');
+    throw new Error("A valid employee and allocation period are required.");
   }
 
-  let userQuery = User.findById(userId)
-    .select('weeklyCapacityHours');
+  let userQuery = User.findById(userId).select("weeklyCapacityHours");
 
   if (session) {
     userQuery = userQuery.session(session);
@@ -110,7 +105,7 @@ export const getResourceCapacitySummary = async (
   const user = await userQuery;
 
   if (!user) {
-    throw new Error('Employee not found.');
+    throw new Error("Employee not found.");
   }
 
   const allocationFilter: Record<string, unknown> = {
@@ -126,9 +121,9 @@ export const getResourceCapacitySummary = async (
     };
   }
 
-  let allocationQuery = ResourceAllocation.find(
-    allocationFilter,
-  ).select('allocatedHours startDate endDate');
+  let allocationQuery = ResourceAllocation.find(allocationFilter).select(
+    "allocatedHours startDate endDate",
+  );
 
   if (session) {
     allocationQuery = allocationQuery.session(session);
@@ -136,25 +131,23 @@ export const getResourceCapacitySummary = async (
 
   const allocations = await allocationQuery.lean();
 
-  const maximumAllocatedHours =
-    calculateMaximumConcurrentAllocation(
-      allocations,
-      startDate,
-      endDate,
-    );
+  const maximumAllocatedHours = calculateMaximumConcurrentAllocation(
+    allocations,
+    startDate,
+    endDate,
+  );
 
   const weeklyCapacityHours = user.weeklyCapacityHours;
 
   if (
-  !Number.isFinite(weeklyCapacityHours) ||
-  weeklyCapacityHours < 0 ||
-  weeklyCapacityHours > 168
-) {
-  throw new Error('Employee weekly capacity is invalid.');
-}
+    !Number.isFinite(weeklyCapacityHours) ||
+    weeklyCapacityHours <= 0 ||
+    weeklyCapacityHours > 168
+  ) {
+    throw new Error("Employee weekly capacity is invalid.");
+  }
 
-  const minimumAvailableHours =
-    weeklyCapacityHours - maximumAllocatedHours;
+  const minimumAvailableHours = weeklyCapacityHours - maximumAllocatedHours;
 
   return {
     weeklyCapacityHours,
@@ -172,11 +165,8 @@ export const assertResourceCapacityAvailable = async (
   session?: mongoose.ClientSession,
   excludeAllocationId?: string,
 ): Promise<ResourceCapacitySummary> => {
-  if (
-    !Number.isFinite(additionalHours) ||
-    additionalHours <= 0
-  ) {
-    throw new Error('Allocated hours must be greater than zero.');
+  if (!Number.isFinite(additionalHours) || additionalHours <= 0) {
+    throw new Error("Allocated hours must be greater than zero.");
   }
 
   const capacity = await getResourceCapacitySummary(
@@ -193,8 +183,8 @@ export const assertResourceCapacityAvailable = async (
   ) {
     throw new Error(
       `Allocation exceeds employee capacity. ` +
-      `Available: ${capacity.minimumAvailableHours} hours; ` +
-      `requested: ${additionalHours} hours.`,
+        `Available: ${capacity.minimumAvailableHours} hours; ` +
+        `requested: ${additionalHours} hours.`,
     );
   }
 

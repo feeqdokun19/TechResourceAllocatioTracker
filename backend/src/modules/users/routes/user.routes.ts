@@ -1,32 +1,36 @@
+import { Router } from "express";
 
-import { Router } from 'express';
+import { authenticate } from "../../../middleware/auth.middleware.js";
+import { authorize } from "../../../middleware/authorize.js";
 
-import { authenticate } from '../../../middleware/auth.middleware.js';
-import { authorize } from '../../../middleware/authorize.js';
+import { UserRole } from "../models/user.model.js";
 
-import { UserRole } from '../models/user.model.js';
-
-import {
-  createAdministrativeUserController,
-} from '../controllers/administrative-user.controller.js';
+import { createAdministrativeUserController } from "../controllers/administrative-user.controller.js";
 
 import {
   suspendAccountController,
   disableAccountController,
   restoreAccountController,
-} from '../controllers/account-lifecycle.controller.js';
+} from "../controllers/account-lifecycle.controller.js";
 
 import {
   getResourceProfileController,
   updateResourceProfileController,
-} from '../controllers/resource-profile.controller.js';
+} from "../controllers/resource-profile.controller.js";
 
-import {
-  activateAdministrativeAccountController,
-} from '../controllers/account-activation.controller.js';
+import { activateAdministrativeAccountController } from "../controllers/account-activation.controller.js";
 
+import { listStaffDirectoryController } from "../controllers/staff-directory.controller.js";
 
 const router = Router();
+
+/**
+ * Staff directory.
+ *
+ * Authentication is required.
+ * The service policy enforces role and department visibility.
+ */
+router.get("/directory", authenticate, listStaffDirectoryController);
 
 /**
  * Administrative user routes
@@ -37,14 +41,14 @@ const router = Router();
  */
 
 router.post(
-  '/',
+  "/",
   authenticate,
   authorize(UserRole.SUPER_ADMIN, UserRole.ADMIN),
   createAdministrativeUserController,
 );
 
 router.patch(
-  '/:userId/activate',
+  "/:userId/activate",
   authenticate,
   authorize(UserRole.SUPER_ADMIN),
   activateAdministrativeAccountController,
@@ -59,18 +63,10 @@ router.patch(
  */
 
 // Retrieve a professional profile.
-router.get(
-  '/:userId/profile',
-  authenticate,
-  getResourceProfileController,
-);
+router.get("/:userId/profile", authenticate, getResourceProfileController);
 
 // Create or update a professional profile.
-router.patch(
-  '/:userId/profile',
-  authenticate,
-  updateResourceProfileController,
-);
+router.patch("/:userId/profile", authenticate, updateResourceProfileController);
 
 /**
  * Account lifecycle management routes.
@@ -81,25 +77,24 @@ router.patch(
  */
 
 router.patch(
-  '/:userId/suspend',
+  "/:userId/suspend",
   authenticate,
   authorize(UserRole.SUPER_ADMIN),
   suspendAccountController,
 );
 
 router.patch(
-  '/:userId/disable',
+  "/:userId/disable",
   authenticate,
   authorize(UserRole.SUPER_ADMIN),
   disableAccountController,
 );
 
 router.patch(
-  '/:userId/restore',
+  "/:userId/restore",
   authenticate,
   authorize(UserRole.SUPER_ADMIN),
   restoreAccountController,
 );
-
 
 export default router;
