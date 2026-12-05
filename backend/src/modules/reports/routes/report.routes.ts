@@ -3,6 +3,9 @@ import { Router } from "express";
 import { authenticate } from "../../../middleware/auth.middleware.js";
 
 import {
+  getProjectResourceReportController,
+  getProjectTaskBottleneckReportController,
+  getProjectTaskSummaryReportController,
   listDepartmentUtilisationReportController,
   listEmployeeUtilisationReportController,
 } from "../controllers/report.controller.js";
@@ -31,6 +34,42 @@ router.get(
   "/utilisation/departments",
   authenticate,
   listDepartmentUtilisationReportController,
+);
+
+/**
+ * Project task bottleneck report.
+ *
+ * Authentication is required.
+ * The report access service enforces project visibility.
+ */
+router.get(
+  "/tasks/bottlenecks",
+  authenticate,
+  getProjectTaskBottleneckReportController,
+);
+
+/**
+ * Project task summary report.
+ *
+ * Authentication is required.
+ * The report access service enforces project visibility.
+ */
+router.get(
+  "/projects/tasks",
+  authenticate,
+  getProjectTaskSummaryReportController,
+);
+
+/**
+ * Project resource report.
+ *
+ * Authentication is required.
+ * The report access service enforces project visibility.
+ */
+router.get(
+  "/projects/resources",
+  authenticate,
+  getProjectResourceReportController,
 );
 
 export default router;

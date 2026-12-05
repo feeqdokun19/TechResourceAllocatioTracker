@@ -58,3 +58,45 @@ export const departmentUtilisationReportSchema = z
 export type DepartmentUtilisationReportInput = z.infer<
   typeof departmentUtilisationReportSchema
 >;
+
+export const projectResourceReportSchema = z
+  .object({
+    projectId: objectIdSchema,
+
+    startDate: dateOnlySchema,
+
+    endDate: dateOnlySchema,
+  })
+  .strict()
+  .refine(({ startDate, endDate }) => startDate <= endDate, {
+    message: "End date must be on or after start date.",
+    path: ["endDate"],
+  });
+
+export type ProjectResourceReportInput = z.infer<
+  typeof projectResourceReportSchema
+>;
+
+export const projectTaskBottleneckReportSchema = z
+  .object({
+    projectId: objectIdSchema,
+
+    page: z.coerce.number().int().min(1).default(1),
+
+    limit: z.coerce.number().int().min(1).max(100).default(20),
+  })
+  .strict();
+
+export type ProjectTaskBottleneckReportInput = z.infer<
+  typeof projectTaskBottleneckReportSchema
+>;
+
+export const projectTaskSummaryReportSchema = z
+  .object({
+    projectId: objectIdSchema,
+  })
+  .strict();
+
+export type ProjectTaskSummaryReportInput = z.infer<
+  typeof projectTaskSummaryReportSchema
+>;

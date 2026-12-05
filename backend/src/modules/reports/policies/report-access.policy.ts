@@ -102,3 +102,10 @@ export const authorizeDepartmentReport = (
     "You are not authorized to access department reports.",
   );
 };
+
+export class ReportNotFoundError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ReportNotFoundError";
+  }
+}
