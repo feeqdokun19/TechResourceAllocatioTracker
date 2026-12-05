@@ -1,7 +1,8 @@
-
 import type { Request, Response } from 'express';
+import type { AuthenticatedRequest } from '../../../middleware/auth.middleware.js';
 
 import {
+  appointDepartmentHeadSchema,
   createDepartmentSchema,
   updateDepartmentSchema,
 } from '../validators/department.validator.js';
@@ -15,7 +16,7 @@ import {
 } from '../services/department.service.js';
 
 export const createDepartmentController = async (
-  req: Request,
+  req: AuthenticatedRequest,
   res: Response,
 ): Promise<void> => {
   const validationResult = createDepartmentSchema.safeParse(req.body);
@@ -30,7 +31,18 @@ export const createDepartmentController = async (
   }
 
   try {
-    const department = await createDepartment(validationResult.data);
+    if (!req.user) {
+      res.status(401).json({
+        success: false,
+        message: 'Authentication is required.',
+      });
+      return;
+    }
+
+    const department = await createDepartment(
+      validationResult.data,
+      req.user.id,
+    );
 
     res.status(201).json({
       success: true,
@@ -60,9 +72,8 @@ export const createDepartmentController = async (
   }
 };
 
-
 export const getDepartmentsController = async (
-  _req: Request,
+  req: Request,
   res: Response,
 ): Promise<void> => {
   try {
@@ -86,8 +97,9 @@ export const getDepartmentsController = async (
   }
 };
 
+
 export const updateDepartmentController = async (
-  req: Request,
+  req: AuthenticatedRequest,
   res: Response,
 ): Promise<void> => {
   const validationResult = updateDepartmentSchema.safeParse(req.body);
@@ -112,9 +124,18 @@ export const updateDepartmentController = async (
   }
 
   try {
+    if (!req.user) {
+      res.status(401).json({
+        success: false,
+        message: 'Authentication is required.',
+      });
+      return;
+    }
+
     const department = await updateDepartment(
       departmentId,
       validationResult.data,
+      req.user.id,
     );
 
     res.status(200).json({
@@ -158,33 +179,58 @@ export const updateDepartmentController = async (
 
     res.status(500).json({
       success: false,
-      message: 'An unexpected error occurred while updating the department.',
+      message:
+        'An unexpected error occurred while updating the department.',
     });
   }
 };
 
+
 export const appointDepartmentHeadController = async (
-  req: Request,
+  req: AuthenticatedRequest,
   res: Response,
 ): Promise<void> => {
   const { departmentId } = req.params;
-  const userId = req.body?.userId;
 
-  if (
-    typeof departmentId !== 'string' ||
-    typeof userId !== 'string'
-  ) {
+  const validationResult = appointDepartmentHeadSchema.safeParse(
+    req.body,
+  );
+
+  if (!validationResult.success) {
     res.status(400).json({
       success: false,
-      message: 'Department ID and user ID are required.',
+      message: 'HOD appointment validation failed.',
+      errors: validationResult.error.issues,
     });
     return;
   }
 
+  if (
+    typeof departmentId !== 'string' ||
+    !/^[a-fA-F0-9]{24}$/.test(departmentId)
+  ) {
+    res.status(400).json({
+      success: false,
+      message: 'Invalid department ID.',
+    });
+    return;
+  }
+
+  const { userId } = validationResult.data;
+
   try {
+    if (!req.user) {
+      res.status(401).json({
+        success: false,
+        message: 'Authentication is required.',
+      });
+      return;
+    }
+
     const department = await appointDepartmentHead(
       departmentId,
       userId,
+      req.user.id,
     );
 
     res.status(200).json({
@@ -233,8 +279,10 @@ export const appointDepartmentHeadController = async (
   }
 };
 
+
+
 export const removeDepartmentHeadController = async (
-  req: Request,
+  req: AuthenticatedRequest,
   res: Response,
 ): Promise<void> => {
   const { departmentId } = req.params;
@@ -248,7 +296,18 @@ export const removeDepartmentHeadController = async (
   }
 
   try {
-    const department = await removeDepartmentHead(departmentId);
+    if (!req.user) {
+      res.status(401).json({
+        success: false,
+        message: 'Authentication is required.',
+      });
+      return;
+    }
+
+    const department = await removeDepartmentHead(
+      departmentId,
+      req.user.id,
+    );
 
     res.status(200).json({
       success: true,

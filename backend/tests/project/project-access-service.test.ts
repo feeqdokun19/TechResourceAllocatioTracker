@@ -23,6 +23,10 @@ import {
   canUserViewProject,
 } from '../../src/modules/projects/services/project-access.service.js';
 
+import {
+  getProjectsForUser,
+} from '../../src/modules/projects/services/project.service.js';
+
 const TEST_DATABASE = 'tech_resource_tracker_test';
 const mongoUri = process.env.TRAT_TEST_MONGODB_URI;
 

@@ -268,3 +268,48 @@ test(
     assert.equal(summary.minimumAvailableHours, 30);
   },
 );
+
+test(
+  'does not add allocations from separate non-overlapping periods',
+  async () => {
+    await createAllocation(25, '2026-12-01', '2026-12-07');
+    await createAllocation(25, '2026-12-15', '2026-12-21');
+
+    const summary = await getResourceCapacitySummary(
+      developerId.toString(),
+      new Date('2026-12-01'),
+      new Date('2026-12-31'),
+    );
+
+    assert.equal(summary.maximumAllocatedHours, 25);
+    assert.equal(summary.minimumAvailableHours, 15);
+    assert.equal(summary.isOverallocated, false);
+  },
+);
+
+test(
+  'does not combine allocations on consecutive non-overlapping calendar days',
+  async () => {
+    await createAllocation(
+      25,
+      '2026-12-01T00:00:00.000Z',
+      '2026-12-07T23:59:59.999Z',
+    );
+
+    await createAllocation(
+      25,
+      '2026-12-08T00:00:00.000Z',
+      '2026-12-14T23:59:59.999Z',
+    );
+
+    const summary = await getResourceCapacitySummary(
+      developerId.toString(),
+      new Date('2026-12-01'),
+      new Date('2026-12-31'),
+    );
+
+    assert.equal(summary.maximumAllocatedHours, 25);
+    assert.equal(summary.minimumAvailableHours, 15);
+    assert.equal(summary.isOverallocated, false);
+  },
+);

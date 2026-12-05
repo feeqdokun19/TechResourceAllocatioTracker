@@ -1,6 +1,7 @@
 
 import bcrypt from 'bcryptjs';
 import { createHash } from 'node:crypto';
+import mongoose from 'mongoose';
 
 import User, {
   AccountStatus,
@@ -73,22 +74,67 @@ export async function loginUser(input: LoginInput) {
     throw new Error('Refresh token expiration could not be determined');
   }
 
-  // Store only the SHA-256 hash, never the raw refresh token.
-  await RefreshToken.create({
-    userId: user._id,
-    tokenHash: hashRefreshToken(refreshToken),
-    expiresAt: new Date(verifiedRefreshToken.exp * 1000),
+  const refreshTokenExpiresAt = new Date(
+    verifiedRefreshToken.exp * 1000,
+  );
+
+ // Store the refresh token and update lastLoginAt atomically.
+const session = await mongoose.startSession();
+
+let safeUser;
+
+try {
+  safeUser = await session.withTransaction(async () => {
+    // Recheck the account inside the transaction.
+    const currentUser = await User.findById(user._id).session(session);
+
+    if (!currentUser) {
+      throw new AuthError(
+        'INVALID_CREDENTIALS',
+        'Invalid email or password',
+        401,
+      );
+    }
+
+    if (
+      currentUser.accountStatus !== AccountStatus.ACTIVE ||
+      currentUser.employmentStatus !== EmploymentStatus.ACTIVE
+    ) {
+      throw new AuthError(
+        'ACCOUNT_INACTIVE',
+        'Your account is not active or your employment status does not permit access.',
+        403,
+      );
+    }
+
+    await RefreshToken.create(
+      [
+        {
+          userId: currentUser._id,
+          tokenHash: hashRefreshToken(refreshToken),
+          expiresAt: refreshTokenExpiresAt,
+                },
+      ],
+      { session },
+    );
+
+    currentUser.lastLoginAt = new Date();
+    await currentUser.save({ session });
+
+    const {
+      passwordHash: _passwordHash,
+      ...safeUserData
+    } = currentUser.toObject();
+
+    return safeUserData;
   });
+} finally {
+  await session.endSession();
+}
 
-  // Update the user's last successful login.
-  user.lastLoginAt = new Date();
-  await user.save();
-
-  // Remove the password hash before returning user information.
-  const {
-    passwordHash: _passwordHash,
-    ...safeUser
-  } = user.toObject();
+if (!safeUser) {
+  throw new Error('Login transaction was not completed.');
+}
 
   return {
     user: safeUser,

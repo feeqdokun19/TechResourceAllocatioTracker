@@ -1,5 +1,7 @@
 import mongoose from 'mongoose';
+
 import User from '../models/user.model.js';
+
 import type {
   ResourceProfileActor,
 } from '../policies/resource-profile.policy.js';
@@ -11,6 +13,14 @@ import {
 import type {
   UpdateResourceProfileInput,
 } from '../validators/resource-profile.validator.js';
+
+import {
+  ActivityAction,
+} from '../../audit/models/activity-log.model.js';
+
+import {
+  createActivityLog,
+} from '../../audit/services/activity-log.service.js';
 
 const isProfileComplete = (profile: {
   professionalSummary?: string;
@@ -72,38 +82,78 @@ export const updateResourceProfile = async (
     throw new Error('Invalid user ID');
   }
 
-  const target = await User.findById(targetUserId);
-
-  if (!target) {
-    throw new Error('User not found');
+  if (!mongoose.Types.ObjectId.isValid(actor.id)) {
+    throw new Error('Invalid acting user ID');
   }
 
-  authorizeResourceProfile(actor, target, 'UPDATE');
+  const session = await mongoose.startSession();
 
-  const existingProfile = target.toObject().professionalProfile ?? {
-    professionalSummary: '',
-    yearsOfExperience: undefined,
-    highestQualification: '',
-    education: [],
-    certifications: [],
-    profileCompletedAt: null,
-  };
+  try {
+    const updatedUser = await session.withTransaction(
+      async () => {
+        const target = await User.findById(
+          targetUserId,
+        ).session(session);
 
-  const updatedProfile = {
-    ...existingProfile,
-    ...input,
-  };
+        if (!target) {
+          throw new Error('User not found');
+        }
 
-  if (isProfileComplete(updatedProfile)) {
-    updatedProfile.profileCompletedAt =
-      existingProfile.profileCompletedAt ?? new Date();
-  } else {
-    updatedProfile.profileCompletedAt = null;
+        authorizeResourceProfile(actor, target, 'UPDATE');
+
+        const existingProfile =
+          target.toObject().professionalProfile ?? {
+            professionalSummary: '',
+            yearsOfExperience: undefined,
+            highestQualification: '',
+            education: [],
+            certifications: [],
+            profileCompletedAt: null,
+          };
+
+        const updatedProfile = {
+          ...existingProfile,
+          ...input,
+        };
+
+        if (isProfileComplete(updatedProfile)) {
+          updatedProfile.profileCompletedAt =
+            existingProfile.profileCompletedAt ?? new Date();
+        } else {
+          updatedProfile.profileCompletedAt = null;
+        }
+
+        target.professionalProfile = updatedProfile;
+
+        await target.save({ session });
+
+        await createActivityLog(
+          {
+            actorId: new mongoose.Types.ObjectId(actor.id),
+            action: ActivityAction.PROFESSIONAL_PROFILE_UPDATED,
+            resourceType: 'USER',
+            resourceId: target._id,
+            targetUserId: target._id,
+            description: 'Professional profile updated.',
+            metadata: {
+              updatedFields: Object.keys(input).sort(),
+            },
+          },
+          session,
+        );
+
+        return target;
+      },
+    );
+
+    if (!updatedUser) {
+      throw new Error(
+        'Professional profile update transaction was not completed.',
+      );
+    }
+
+    return toProfileResponse(updatedUser);
+  } finally {
+    await session.endSession();
   }
-
-  target.professionalProfile = updatedProfile;
-
-  await target.save();
-
-  return toProfileResponse(target);
 };

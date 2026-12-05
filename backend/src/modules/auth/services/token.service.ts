@@ -3,6 +3,7 @@ import jwt, {
   type JwtPayload,
   type SignOptions,
 } from 'jsonwebtoken';
+import { randomUUID } from 'node:crypto';
 
 import { AuthError } from '../errors/auth.error.js';
 
@@ -44,7 +45,7 @@ function generateToken(userId: string, tokenType: TokenType): string {
   }
 
   return jwt.sign(
-    { tokenType },
+    { tokenType, jti: randomUUID() },
     getSecret(tokenType),
     {
       algorithm: JWT_ALGORITHM,

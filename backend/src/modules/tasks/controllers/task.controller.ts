@@ -65,6 +65,7 @@ const handleTaskError = (
     message.includes('can only update their own') ||
     message.includes('can only submit their own') ||
     message.includes('must be a member of the project') ||
+    message.includes('Resource Managers can only') ||
     message.includes('Only users with the DEVELOPER role')
   ) {
     statusCode = 403;
@@ -83,6 +84,8 @@ const handleTaskError = (
     message.includes('Developers can only submit') ||
     message.includes('Tasks can only be created in') ||
     message.includes('Developers can only be assigned in') ||
+    message.includes('developer must have an active account') ||
+    message.includes('Only assignments with IN_PROGRESS status') ||
     message.includes('Invalid assignment status transition')
   ) {
     statusCode = 409;

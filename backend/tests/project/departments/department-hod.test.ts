@@ -1,18 +1,22 @@
+
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import mongoose from 'mongoose';
-import User from '../../../src/modules/users/models/user.model.js';
 
-import Department, {
-  DepartmentStatus,
-} from '../../../src/modules/departments/models/department.model.js';
-
-import {
+import User, {
   AccountStatus,
   EmploymentStatus,
   ManagerScope,
   UserRole,
 } from '../../../src/modules/users/models/user.model.js';
+
+import ActivityLog, {
+  ActivityAction,
+} from '../../../src/modules/audit/models/activity-log.model.js';
+
+import Department, {
+  DepartmentStatus,
+} from '../../../src/modules/departments/models/department.model.js';
 
 import {
   appointDepartmentHead,
@@ -28,6 +32,7 @@ let secondDepartmentId: mongoose.Types.ObjectId;
 
 let adminId: mongoose.Types.ObjectId;
 let resourceManagerId: mongoose.Types.ObjectId;
+let auditActorId: mongoose.Types.ObjectId;
 
 const createUser = async (
   overrides: Partial<{
@@ -82,7 +87,6 @@ before(async () => {
   );
 
   await mongoose.connect(mongoUri);
-
   await mongoose.connection.dropDatabase();
 
   const department = await Department.create({
@@ -106,13 +110,19 @@ before(async () => {
 
   const admin = await createUser();
 
-    const resourceManager = await createUser({
+  const resourceManager = await createUser({
     role: UserRole.RESOURCE_MANAGER,
     departmentId: secondDepartmentId,
-    });
+  });
+
+  const auditActor = await createUser({
+    role: UserRole.SUPER_ADMIN,
+    departmentId: null,
+  });
 
   adminId = admin._id;
   resourceManagerId = resourceManager._id;
+  auditActorId = auditActor._id;
 });
 
 after(async () => {
@@ -125,16 +135,30 @@ after(async () => {
   }
 });
 
-test('appoints an eligible ADMIN as department HOD', async () => {
+test('appoints an eligible ADMIN as department HOD and records the audit event', async () => {
   const department = await appointDepartmentHead(
     departmentId.toString(),
     adminId.toString(),
+    auditActorId.toString(),
   );
 
   assert.equal(
     department.headOfDepartmentId?.toString(),
     adminId.toString(),
   );
+
+  const auditLog = await ActivityLog.findOne({
+    actorId: auditActorId,
+    action: ActivityAction.DEPARTMENT_HEAD_APPOINTED,
+    resourceType: 'DEPARTMENT',
+    resourceId: departmentId,
+    targetUserId: adminId,
+  }).lean();
+
+  assert.ok(auditLog, 'HOD appointment audit log should exist.');
+  assert.equal(auditLog.actorId.toString(), auditActorId.toString());
+  assert.equal(auditLog.resourceId.toString(), departmentId.toString());
+  assert.equal(auditLog.targetUserId?.toString(), adminId.toString());
 });
 
 test('rejects appointment when the department already has an HOD', async () => {
@@ -142,6 +166,7 @@ test('rejects appointment when the department already has an HOD', async () => {
     appointDepartmentHead(
       departmentId.toString(),
       resourceManagerId.toString(),
+      auditActorId.toString(),
     ),
     /already has a Head of Department/,
   );
@@ -151,6 +176,7 @@ test('appoints an eligible RESOURCE_MANAGER as department HOD', async () => {
   const department = await appointDepartmentHead(
     secondDepartmentId.toString(),
     resourceManagerId.toString(),
+    auditActorId.toString(),
   );
 
   assert.equal(
@@ -182,6 +208,7 @@ test('rejects a user who is already HOD of another department', async () => {
     appointDepartmentHead(
       targetDepartment._id.toString(),
       user._id.toString(),
+      auditActorId.toString(),
     ),
     /already the Head of another department/,
   );
@@ -203,6 +230,7 @@ test('rejects a user whose account is not ACTIVE', async () => {
     appointDepartmentHead(
       department._id.toString(),
       user._id.toString(),
+      auditActorId.toString(),
     ),
     /HOD must be an active ADMIN or RESOURCE_MANAGER/,
   );
@@ -224,6 +252,7 @@ test('rejects a user whose account is PENDING', async () => {
     appointDepartmentHead(
       department._id.toString(),
       user._id.toString(),
+      auditActorId.toString(),
     ),
     /HOD must be an active ADMIN or RESOURCE_MANAGER/,
   );
@@ -245,6 +274,7 @@ test('rejects a user whose account is DISABLED', async () => {
     appointDepartmentHead(
       department._id.toString(),
       user._id.toString(),
+      auditActorId.toString(),
     ),
     /HOD must be an active ADMIN or RESOURCE_MANAGER/,
   );
@@ -268,11 +298,11 @@ test('rejects a user whose employment is not ACTIVE', async () => {
     appointDepartmentHead(
       department._id.toString(),
       user._id.toString(),
+      auditActorId.toString(),
     ),
     /HOD must be an active ADMIN or RESOURCE_MANAGER/,
   );
 });
-
 
 test('rejects a user whose employment is TERMINATED', async () => {
   const department = await Department.create({
@@ -290,11 +320,11 @@ test('rejects a user whose employment is TERMINATED', async () => {
     appointDepartmentHead(
       department._id.toString(),
       user._id.toString(),
+      auditActorId.toString(),
     ),
     /HOD must be an active ADMIN or RESOURCE_MANAGER/,
   );
 });
-
 
 test('rejects a DEVELOPER as department HOD', async () => {
   const department = await Department.create({
@@ -312,6 +342,7 @@ test('rejects a DEVELOPER as department HOD', async () => {
     appointDepartmentHead(
       department._id.toString(),
       user._id.toString(),
+      auditActorId.toString(),
     ),
     /HOD must be an active ADMIN or RESOURCE_MANAGER/,
   );
@@ -334,6 +365,7 @@ test('rejects a CENTRAL RESOURCE_MANAGER as department HOD', async () => {
     appointDepartmentHead(
       department._id.toString(),
       user._id.toString(),
+      auditActorId.toString(),
     ),
     /HOD must be an active ADMIN or RESOURCE_MANAGER/,
   );
@@ -360,6 +392,7 @@ test('rejects a user belonging to a different department', async () => {
     appointDepartmentHead(
       department._id.toString(),
       user._id.toString(),
+      auditActorId.toString(),
     ),
     /HOD must be an active ADMIN or RESOURCE_MANAGER/,
   );
@@ -380,12 +413,13 @@ test('rejects appointment to an inactive department', async () => {
     appointDepartmentHead(
       department._id.toString(),
       user._id.toString(),
+      auditActorId.toString(),
     ),
     /Department not found or is inactive/,
   );
 });
 
-test('removes an existing department HOD', async () => {
+test('removes an existing department HOD and records the audit event', async () => {
   const department = await Department.create({
     name: 'Test Quality',
     code: 'TEST-QUA',
@@ -402,9 +436,26 @@ test('removes an existing department HOD', async () => {
 
   const updatedDepartment = await removeDepartmentHead(
     department._id.toString(),
+    auditActorId.toString(),
   );
 
   assert.equal(updatedDepartment.headOfDepartmentId, null);
+
+  const auditLog = await ActivityLog.findOne({
+    actorId: auditActorId,
+    action: ActivityAction.DEPARTMENT_HEAD_REMOVED,
+    resourceType: 'DEPARTMENT',
+    resourceId: department._id,
+    targetUserId: user._id,
+  }).lean();
+
+  assert.ok(auditLog, 'HOD removal audit log should exist.');
+  assert.equal(auditLog.actorId.toString(), auditActorId.toString());
+  assert.equal(
+    auditLog.resourceId.toString(),
+    department._id.toString(),
+  );
+  assert.equal(auditLog.targetUserId?.toString(), user._id.toString());
 });
 
 test('rejects removal when the department has no HOD', async () => {
@@ -416,24 +467,135 @@ test('rejects removal when the department has no HOD', async () => {
   });
 
   await assert.rejects(
-    removeDepartmentHead(department._id.toString()),
+    removeDepartmentHead(
+      department._id.toString(),
+      auditActorId.toString(),
+    ),
     /does not currently have a Head of Department/,
   );
 });
 
 test('rejects invalid department and user IDs', async () => {
   await assert.rejects(
-    appointDepartmentHead('invalid-id', adminId.toString()),
+    appointDepartmentHead(
+      'invalid-id',
+      adminId.toString(),
+      auditActorId.toString(),
+    ),
     /Invalid department or user ID/,
   );
 
   await assert.rejects(
-    appointDepartmentHead(departmentId.toString(), 'invalid-id'),
+    appointDepartmentHead(
+      departmentId.toString(),
+      'invalid-id',
+      auditActorId.toString(),
+    ),
     /Invalid department or user ID/,
   );
 
   await assert.rejects(
-    removeDepartmentHead('invalid-id'),
+    removeDepartmentHead(
+      'invalid-id',
+      auditActorId.toString(),
+    ),
     /Invalid department ID/,
   );
+});
+
+test('HOD appointment rolls back when audit-log creation fails', async () => {
+  const department = await Department.create({
+    name: 'HOD Appointment Rollback',
+    code: 'HOD-APP-FAIL',
+    status: DepartmentStatus.ACTIVE,
+    headOfDepartmentId: null,
+  });
+
+  const user = await createUser({
+    departmentId: department._id,
+  });
+
+  const originalCreate = ActivityLog.create;
+
+  try {
+    ActivityLog.create = (async () => {
+      throw new Error('Forced HOD appointment audit failure.');
+    }) as typeof ActivityLog.create;
+
+    await assert.rejects(
+      appointDepartmentHead(
+        department._id.toString(),
+        user._id.toString(),
+        auditActorId.toString(),
+      ),
+      /Forced HOD appointment audit failure/,
+    );
+
+    const unchangedDepartment = await Department.findById(
+      department._id,
+    );
+
+    assert.ok(unchangedDepartment);
+    assert.equal(
+      unchangedDepartment.headOfDepartmentId,
+      null,
+      'HOD appointment must roll back when audit logging fails.',
+    );
+
+    const auditLog = await ActivityLog.findOne({
+      action: ActivityAction.DEPARTMENT_HEAD_APPOINTED,
+      resourceId: department._id,
+    });
+
+    assert.equal(auditLog, null);
+  } finally {
+    ActivityLog.create = originalCreate;
+  }
+});
+
+test('HOD removal rolls back when audit-log creation fails', async () => {
+  const formerHead = await createUser();
+
+  const department = await Department.create({
+    name: 'HOD Removal Rollback',
+    code: 'HOD-REM-FAIL',
+    status: DepartmentStatus.ACTIVE,
+    headOfDepartmentId: formerHead._id,
+  });
+
+  const originalCreate = ActivityLog.create;
+
+  try {
+    ActivityLog.create = (async () => {
+      throw new Error('Forced HOD removal audit failure.');
+    }) as typeof ActivityLog.create;
+
+    await assert.rejects(
+      removeDepartmentHead(
+        department._id.toString(),
+        auditActorId.toString(),
+      ),
+      /Forced HOD removal audit failure/,
+    );
+
+    const unchangedDepartment = await Department.findById(
+      department._id,
+    );
+
+    assert.ok(unchangedDepartment);
+    assert.equal(
+      unchangedDepartment.headOfDepartmentId?.toString(),
+      formerHead._id.toString(),
+      'HOD removal must roll back when audit logging fails.',
+    );
+
+    const auditLog = await ActivityLog.findOne({
+      action: ActivityAction.DEPARTMENT_HEAD_REMOVED,
+      resourceId: department._id,
+    });
+
+    assert.equal(auditLog, null);
+  } finally {
+    ActivityLog.create = originalCreate;
+  }
 });

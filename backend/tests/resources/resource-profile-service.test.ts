@@ -14,6 +14,10 @@ import User, {
   ManagerScope,
 } from '../../src/modules/users/models/user.model.js';
 
+import ActivityLog, {
+  ActivityAction,
+} from '../../src/modules/audit/models/activity-log.model.js';
+
 import Department, {
   DepartmentStatus,
 } from '../../src/modules/departments/models/department.model.js';
@@ -110,6 +114,7 @@ before(async () => {
   await Promise.all([
     User.init(),
     Department.init(),
+    ActivityLog.init(),
   ]);
 
   const department = await Department.create({
@@ -191,6 +196,7 @@ beforeEach(async () => {
       },
     },
   );
+  await ActivityLog.deleteMany({});
 });
 
 test('creates a professional profile and sets completion timestamp', async () => {
@@ -641,4 +647,102 @@ after(async () => {
   }
 
   await mongoose.disconnect();
+});
+
+test('records a professional profile audit event without storing profile values', async () => {
+  const actor = await createActor(developerId);
+
+  await updateResourceProfile(
+    actor,
+    developerId.toString(),
+    {
+      professionalSummary: 'Confidential professional summary',
+      yearsOfExperience: 5,
+      highestQualification: 'BSc Computer Science',
+    },
+  );
+
+  const auditLog = await ActivityLog.findOne({
+    action: ActivityAction.PROFESSIONAL_PROFILE_UPDATED,
+    resourceId: developerId,
+  });
+
+  assert.ok(auditLog);
+  assert.equal(auditLog.actorId.toString(), developerId.toString());
+  assert.equal(auditLog.targetUserId?.toString(), developerId.toString());
+  assert.equal(auditLog.resourceType, 'USER');
+  assert.equal(
+    auditLog.description,
+    'Professional profile updated.',
+  );
+
+  assert.deepEqual(
+    auditLog.metadata?.updatedFields,
+    [
+      'highestQualification',
+      'professionalSummary',
+      'yearsOfExperience',
+    ],
+  );
+
+  assert.equal(
+    JSON.stringify(auditLog.metadata).includes(
+      'Confidential professional summary',
+    ),
+    false,
+  );
+});
+
+test('rolls back a professional profile update when audit logging fails', async () => {
+  const actor = await createActor(developerId);
+  const originalCreate = ActivityLog.create;
+
+  try {
+    ActivityLog.create = (async () => {
+      throw new Error(
+        'Forced audit-log failure for professional profile test.',
+      );
+    }) as typeof ActivityLog.create;
+
+    await assert.rejects(
+      updateResourceProfile(
+        actor,
+        developerId.toString(),
+        {
+          professionalSummary: 'This update must be rolled back',
+          yearsOfExperience: 5,
+          highestQualification: 'BSc Computer Science',
+        },
+      ),
+      /Forced audit-log failure for professional profile test/,
+    );
+  } finally {
+    ActivityLog.create = originalCreate;
+  }
+
+  const unchangedUser = await User.findById(developerId);
+
+  assert.equal(
+    unchangedUser?.professionalProfile?.professionalSummary,
+    '',
+  );
+  assert.equal(
+    unchangedUser?.professionalProfile?.yearsOfExperience,
+    0,
+  );
+  assert.equal(
+    unchangedUser?.professionalProfile?.highestQualification,
+    '',
+  );
+  assert.equal(
+    unchangedUser?.professionalProfile?.profileCompletedAt,
+    null,
+  );
+
+  const auditLog = await ActivityLog.findOne({
+    action: ActivityAction.PROFESSIONAL_PROFILE_UPDATED,
+    resourceId: developerId,
+  });
+
+  assert.equal(auditLog, null);
 });

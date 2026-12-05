@@ -11,6 +11,12 @@ import {
 } from '../controllers/administrative-user.controller.js';
 
 import {
+  suspendAccountController,
+  disableAccountController,
+  restoreAccountController,
+} from '../controllers/account-lifecycle.controller.js';
+
+import {
   getResourceProfileController,
   updateResourceProfileController,
 } from '../controllers/resource-profile.controller.js';
@@ -65,4 +71,35 @@ router.patch(
   authenticate,
   updateResourceProfileController,
 );
+
+/**
+ * Account lifecycle management routes.
+ *
+ * Only SUPER_ADMIN can suspend, disable, or restore accounts.
+ * The service enforces valid account-status transitions,
+ * prevents self-management, and records audit events.
+ */
+
+router.patch(
+  '/:userId/suspend',
+  authenticate,
+  authorize(UserRole.SUPER_ADMIN),
+  suspendAccountController,
+);
+
+router.patch(
+  '/:userId/disable',
+  authenticate,
+  authorize(UserRole.SUPER_ADMIN),
+  disableAccountController,
+);
+
+router.patch(
+  '/:userId/restore',
+  authenticate,
+  authorize(UserRole.SUPER_ADMIN),
+  restoreAccountController,
+);
+
+
 export default router;

@@ -1,8 +1,7 @@
+import mongoose from "mongoose";
 
-import mongoose from 'mongoose';
-
-import RoleLimit from '../models/role-limit.model.js';
-import User, { UserRole } from '../models/user.model.js';
+import RoleLimit from "../models/role-limit.model.js";
+import User, { UserRole } from "../models/user.model.js";
 
 const ROLE_LIMITS = {
   ADMIN: 4,
@@ -50,22 +49,20 @@ export const reserveRoleSlot = async (
     {
       role,
       $expr: {
-        $lt: ['$currentCount', '$limit'],
+        $lt: ["$currentCount", "$limit"],
       },
     },
     {
       $inc: { currentCount: 1 },
     },
     {
-      new: true,
+      returnDocument: "after",
       session,
     },
   );
 
   if (!reserved) {
-    throw new Error(
-      `The maximum number of ${role} accounts has been reached.`,
-    );
+    throw new Error(`The maximum number of ${role} accounts has been reached.`);
   }
 };
 

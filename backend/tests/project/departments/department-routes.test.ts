@@ -198,3 +198,44 @@ test('allows SUPER_ADMIN to remove a department HOD', async () => {
 
   assert.equal(department?.headOfDepartmentId, null);
 });
+
+test('rejects HOD appointment with an invalid user ID', async () => {
+  const response = await request(app)
+    .put(`/api/v1/departments/${departmentId}/head`)
+    .set('Authorization', `Bearer ${superAdminToken}`)
+    .send({ userId: 'invalid-id' });
+
+  assert.equal(response.status, 400);
+  assert.equal(response.body.success, false);
+
+  const department = await Department.findById(departmentId);
+
+  assert.equal(department?.headOfDepartmentId, null);
+});
+
+test('rejects HOD appointment with unexpected request properties', async () => {
+  const response = await request(app)
+    .put(`/api/v1/departments/${departmentId}/head`)
+    .set('Authorization', `Bearer ${superAdminToken}`)
+    .send({
+      userId: hodCandidateId.toString(),
+      role: 'SUPER_ADMIN',
+    });
+
+  assert.equal(response.status, 400);
+  assert.equal(response.body.success, false);
+
+  const department = await Department.findById(departmentId);
+
+  assert.equal(department?.headOfDepartmentId, null);
+});
+
+test('rejects HOD appointment with a missing user ID', async () => {
+  const response = await request(app)
+    .put(`/api/v1/departments/${departmentId}/head`)
+    .set('Authorization', `Bearer ${superAdminToken}`)
+    .send({});
+
+  assert.equal(response.status, 400);
+  assert.equal(response.body.success, false);
+});

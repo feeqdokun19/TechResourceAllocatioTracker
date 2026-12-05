@@ -11,6 +11,9 @@ import User, {
   ManagerScope,
 } from '../models/user.model.js';
 
+import { ActivityAction } from '../../audit/models/activity-log.model.js';
+import { createActivityLog } from '../../audit/services/activity-log.service.js';
+
 import Department, {
   DepartmentStatus,
 } from '../../departments/models/department.model.js';
@@ -55,6 +58,7 @@ const CREATION_PERMISSIONS: Partial<
 export const createAdministrativeUser = async (
   input: CreateAdministrativeUserInput,
   creatorRole: UserRole,
+  creatorId: string,
 ) => {
   const permittedRoles =
     CREATION_PERMISSIONS[creatorRole] ?? [];
@@ -178,9 +182,21 @@ export const createAdministrativeUser = async (
 // Save within the same MongoDB transaction.
 await user.save({ session });
 
-if (!user) {
-  throw new Error('Unable to create user account');
-}
+await createActivityLog(
+  {
+    actorId: new mongoose.Types.ObjectId(creatorId),
+    action: ActivityAction.ADMIN_ACCOUNT_CREATED,
+    resourceType: 'USER',
+    resourceId: user._id,
+    targetUserId: user._id,
+    description: `Created a ${user.role} account.`,
+    metadata: {
+      role: user.role,
+      departmentId: user.departmentId?.toString() ?? null,
+    },
+  },
+  session,
+);
 
 return user;
 

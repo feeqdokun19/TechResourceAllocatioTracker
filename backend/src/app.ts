@@ -12,6 +12,7 @@ import devRoutes from './modules/dev/routes/dev.routes.js';
 import skillRoutes from './modules/skills/routes/skill.routes.js';
 import resourceRoutes from './modules/resources/routes/resource.routes.js';
 import notificationRoutes from './modules/notifications/routes/notification.routes.js';
+import auditRoutes from './modules/audit/routes/audit.routes.js';
 
 const app = express();
 
@@ -20,8 +21,17 @@ app.use(helmet());
 
 app.use(cookieParser());
 
+// CORS must run before body parsing and all API routes.
+app.use(
+  cors({
+    origin: process.env.CLIENT_URL ?? 'http://localhost:5173',
+    credentials: true,
+  }),
+);
+
 app.use(express.json({ limit: '1mb' }));
 
+// API routes
 app.use('/api/v1/tasks', taskRoutes);
 
 app.use('/api/v1/skills', skillRoutes);
@@ -30,14 +40,8 @@ app.use('/api/v1/resources', resourceRoutes);
 
 app.use('/api/v1/notifications', notificationRoutes);
 
-app.use(
-  cors({
-    origin: process.env.CLIENT_URL ?? 'http://localhost:5173',
-    credentials: true,
-  }),
-);
+app.use('/api/v1/audit', auditRoutes);
 
-// API routes
 app.use('/api/v1/auth', authRoutes);
 app.use('/api/v1/departments', departmentRoutes);
 app.use('/api/v1/projects', projectRoutes);

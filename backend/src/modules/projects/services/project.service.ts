@@ -1,76 +1,57 @@
-
-import mongoose from 'mongoose';
+import mongoose from "mongoose";
 
 import Department, {
   DepartmentStatus,
-} from '../../departments/models/department.model.js';
+} from "../../departments/models/department.model.js";
 
 import User, {
   AccountStatus,
   EmploymentStatus,
   ManagerScope,
   UserRole,
-} from '../../users/models/user.model.js';
+} from "../../users/models/user.model.js";
 
-import Project from '../models/project.model.js';
+import Project from "../models/project.model.js";
 
-import { canUserViewProject } from './project-access.service.js';
+import { canUserViewProject } from "./project-access.service.js";
 
 import ProjectPermissionModel, {
   ProjectPermission,
-} from '../models/project-permission.model.js';
+} from "../models/project-permission.model.js";
 
-import Task from '../../tasks/models/task.model.js';
+import Task from "../../tasks/models/task.model.js";
 
 import TaskAssignment, {
   TaskAssignmentStatus,
-} from '../../tasks/models/task-assignment.model.js';
+} from "../../tasks/models/task-assignment.model.js";
 
 import ResourceAllocation, {
   ResourceAllocationStatus,
-} from '../../resources/models/resource-allocation.model.js';
+} from "../../resources/models/resource-allocation.model.js";
 
-import type {
-  ProjectAccessUser,
-} from '../policies/project-access.policy.js';
+import type { ProjectAccessUser } from "../policies/project-access.policy.js";
 
-import type {
-  CreateProjectInput,
-} from '../validators/project.validator.js';
+import type { CreateProjectInput } from "../validators/project.validator.js";
 
-import type {
-  AddProjectMemberInput,
-} from '../validators/project.validator.js';
+import type { AddProjectMemberInput } from "../validators/project.validator.js";
 
-import {
-  ActivityAction,
-} from '../../audit/models/activity-log.model.js';
+import { ActivityAction } from "../../audit/models/activity-log.model.js";
 
-import { createActivityLog } from '../../audit/services/activity-log.service.js';
+import { createActivityLog } from "../../audit/services/activity-log.service.js";
 
-import type {
-  UpdateProjectInput,
-} from '../validators/project.validator.js';
-
-
-
+import type { UpdateProjectInput } from "../validators/project.validator.js";
 
 export const createProject = async (
   input: CreateProjectInput,
   creatorId: string,
   creatorRole: UserRole,
 ) => {
-  if (
-    creatorRole !== UserRole.SUPER_ADMIN &&
-    creatorRole !== UserRole.ADMIN
-  ) {
-    throw new Error(
-      'Only SUPER_ADMIN and ADMIN can create projects.',
-    );
+  if (creatorRole !== UserRole.SUPER_ADMIN && creatorRole !== UserRole.ADMIN) {
+    throw new Error("Only SUPER_ADMIN and ADMIN can create projects.");
   }
 
   if (!mongoose.isValidObjectId(creatorId)) {
-    throw new Error('Invalid project creator ID.');
+    throw new Error("Invalid project creator ID.");
   }
 
   const session = await mongoose.startSession();
@@ -86,9 +67,7 @@ export const createProject = async (
       }).session(session);
 
       if (!department) {
-        throw new Error(
-          'Department does not exist or is inactive.',
-        );
+        throw new Error("Department does not exist or is inactive.");
       }
 
       // Verify that the selected owner is an active Resource Manager.
@@ -98,20 +77,18 @@ export const createProject = async (
         accountStatus: AccountStatus.ACTIVE,
         employmentStatus: EmploymentStatus.ACTIVE,
       })
-        .select('role departmentId managerScope accountStatus employmentStatus')
+        .select("role departmentId managerScope accountStatus employmentStatus")
         .session(session);
 
       if (!owner) {
-        throw new Error(
-          'Project owner must be an active Resource Manager.',
-        );
+        throw new Error("Project owner must be an active Resource Manager.");
       }
 
       // Enforce Resource Manager ownership scope.
       if (owner.managerScope === ManagerScope.CENTRAL) {
         if (owner.departmentId) {
           throw new Error(
-            'Central Resource Managers must not belong to a department.',
+            "Central Resource Managers must not belong to a department.",
           );
         }
       } else if (owner.managerScope === ManagerScope.DEPARTMENTAL) {
@@ -120,38 +97,52 @@ export const createProject = async (
           owner.departmentId.toString() !== input.departmentId
         ) {
           throw new Error(
-            'Departmental Resource Managers can only own projects within their assigned department.',
+            "Departmental Resource Managers can only own projects within their assigned department.",
           );
         }
       } else {
-        throw new Error(
-          'Project owner has an invalid Resource Manager scope.',
-        );
+        throw new Error("Project owner has an invalid Resource Manager scope.");
       }
 
       // Create the project using the authenticated creator's identity.
       const project = new Project({
         name: input.name,
         code: input.code,
-        description: input.description ?? '',
+        description: input.description ?? "",
         departmentId: department._id,
         ownerId: owner._id,
         createdBy: new mongoose.Types.ObjectId(creatorId),
         startDate: input.startDate,
         targetEndDate: input.targetEndDate,
-        status: 'PLANNING',
-        priority: input.priority ?? 'MEDIUM',
+        status: "PLANNING",
+        priority: input.priority ?? "MEDIUM",
         progress: 0,
         projectMembers: [],
       });
 
       await project.save({ session });
 
+      await createActivityLog(
+        {
+          actorId: new mongoose.Types.ObjectId(creatorId),
+          action: ActivityAction.PROJECT_CREATED,
+          resourceType: "PROJECT",
+          resourceId: project._id,
+          description: `Created project "${project.name}".`,
+          metadata: {
+            projectCode: project.code,
+            departmentId: department._id.toString(),
+            ownerId: owner._id.toString(),
+          },
+        },
+        session,
+      );
+
       createdProject = project;
     });
 
     if (!createdProject) {
-      throw new Error('Project creation failed.');
+      throw new Error("Project creation failed.");
     }
 
     return createdProject;
@@ -160,9 +151,7 @@ export const createProject = async (
       error instanceof mongoose.mongo.MongoServerError &&
       error.code === 11000
     ) {
-      throw new Error(
-        'A project with this code already exists.',
-      );
+      throw new Error("A project with this code already exists.");
     }
 
     throw error;
@@ -171,11 +160,9 @@ export const createProject = async (
   }
 };
 
-export const getProjectsForUser = async (
-  user: ProjectAccessUser,
-) => {
+export const getProjectsForUser = async (user: ProjectAccessUser) => {
   if (!mongoose.isValidObjectId(user.id)) {
-    throw new Error('Invalid user ID.');
+    throw new Error("Invalid user ID.");
   }
 
   const userId = new mongoose.Types.ObjectId(user.id);
@@ -197,9 +184,7 @@ export const getProjectsForUser = async (
         mongoose.isValidObjectId(user.departmentId)
       ) {
         filter = {
-          departmentId: new mongoose.Types.ObjectId(
-            user.departmentId,
-          ),
+          departmentId: new mongoose.Types.ObjectId(user.departmentId),
         };
       } else {
         filter = { _id: { $in: [] } };
@@ -208,7 +193,7 @@ export const getProjectsForUser = async (
 
     case UserRole.DEVELOPER:
       filter = {
-        'projectMembers.userId': userId,
+        "projectMembers.userId": userId,
       };
       break;
 
@@ -216,13 +201,12 @@ export const getProjectsForUser = async (
     case UserRole.STAKEHOLDER: {
       const requiredPermission = ProjectPermission.VIEW_PROJECT;
 
-      const activePermissions = await ProjectPermissionModel
-        .find({
-          userId,
-          permission: requiredPermission,
-          revokedAt: null,
-        })
-        .select('projectId')
+      const activePermissions = await ProjectPermissionModel.find({
+        userId,
+        permission: requiredPermission,
+        revokedAt: null,
+      })
+        .select("projectId")
         .lean();
 
       const projectIds = activePermissions.map(
@@ -240,9 +224,7 @@ export const getProjectsForUser = async (
       break;
   }
 
-  return Project.find(filter)
-    .sort({ createdAt: -1 })
-    .lean();
+  return Project.find(filter).sort({ createdAt: -1 }).lean();
 };
 
 export const updateProject = async (
@@ -254,11 +236,11 @@ export const updateProject = async (
   userAgent?: string,
 ) => {
   if (!mongoose.isValidObjectId(projectId)) {
-    throw new Error('Invalid project ID.');
+    throw new Error("Invalid project ID.");
   }
 
   if (!mongoose.isValidObjectId(actorId)) {
-    throw new Error('Invalid user ID.');
+    throw new Error("Invalid user ID.");
   }
 
   if (
@@ -266,7 +248,7 @@ export const updateProject = async (
     actorRole !== UserRole.ADMIN &&
     actorRole !== UserRole.MINI_ADMIN
   ) {
-    throw new Error('You are not authorised to update this project.');
+    throw new Error("You are not authorised to update this project.");
   }
 
   const projectObjectId = new mongoose.Types.ObjectId(projectId);
@@ -278,49 +260,40 @@ export const updateProject = async (
     let updatedProject = null;
 
     await session.withTransaction(async () => {
-      const project = await Project.findById(projectObjectId)
-        .session(session);
+      const project = await Project.findById(projectObjectId).session(session);
 
       if (!project) {
-        throw new Error('Project not found.');
+        throw new Error("Project not found.");
       }
 
       if (actorRole === UserRole.MINI_ADMIN) {
-  const canView = await canUserViewProject(
-    actorId,
-    projectId,
-    session,
-  );
+        const canView = await canUserViewProject(actorId, projectId, session);
 
-  if (!canView) {
-    throw new Error(
-      'You must have active VIEW_PROJECT permission to manage this project.',
-    );
-  }
+        if (!canView) {
+          throw new Error(
+            "You must have active VIEW_PROJECT permission to manage this project.",
+          );
+        }
 
-  const permission = await ProjectPermissionModel.findOne({
-    projectId: projectObjectId,
-    userId: actorObjectId,
-    permission: ProjectPermission.UPDATE_PROJECT_DETAILS,
-    revokedAt: null,
-  }).session(session);
+        const permission = await ProjectPermissionModel.findOne({
+          projectId: projectObjectId,
+          userId: actorObjectId,
+          permission: ProjectPermission.UPDATE_PROJECT_DETAILS,
+          revokedAt: null,
+        }).session(session);
 
-  if (!permission) {
-    throw new Error(
-      'You do not have permission to update this project.',
-    );
-  }
-}
+        if (!permission) {
+          throw new Error("You do not have permission to update this project.");
+        }
+      }
 
       const proposedStartDate = input.startDate ?? project.startDate;
-const proposedTargetEndDate =
-  input.targetEndDate ?? project.targetEndDate;
+      const proposedTargetEndDate =
+        input.targetEndDate ?? project.targetEndDate;
 
-if (proposedTargetEndDate < proposedStartDate) {
-  throw new Error(
-    'Target end date cannot be earlier than start date.',
-  );
-}
+      if (proposedTargetEndDate < proposedStartDate) {
+        throw new Error("Target end date cannot be earlier than start date.");
+      }
 
       const previousValues: Record<string, unknown> = {};
       const updatedFields: string[] = [];
@@ -339,7 +312,7 @@ if (proposedTargetEndDate < proposedStartDate) {
         {
           actorId: actorObjectId,
           action: ActivityAction.PROJECT_UPDATED,
-          resourceType: 'PROJECT',
+          resourceType: "PROJECT",
           resourceId: projectObjectId,
           description: `Project ${project.code} details updated.`,
           metadata: {
@@ -357,7 +330,7 @@ if (proposedTargetEndDate < proposedStartDate) {
     });
 
     if (!updatedProject) {
-      throw new Error('Project update failed.');
+      throw new Error("Project update failed.");
     }
 
     return updatedProject;
@@ -375,14 +348,14 @@ export const addProjectMember = async (
   userAgent?: string,
 ) => {
   if (!mongoose.isValidObjectId(projectId)) {
-    throw new Error('Invalid project ID.');
+    throw new Error("Invalid project ID.");
   }
 
   if (
     !mongoose.isValidObjectId(input.userId) ||
     !mongoose.isValidObjectId(actorId)
   ) {
-    throw new Error('One or more supplied IDs are invalid.');
+    throw new Error("One or more supplied IDs are invalid.");
   }
 
   if (
@@ -390,7 +363,7 @@ export const addProjectMember = async (
     actorRole !== UserRole.ADMIN &&
     actorRole !== UserRole.MINI_ADMIN
   ) {
-    throw new Error('You are not authorised to manage project members.');
+    throw new Error("You are not authorised to manage project members.");
   }
 
   const projectObjectId = new mongoose.Types.ObjectId(projectId);
@@ -403,51 +376,46 @@ export const addProjectMember = async (
     let updatedProject = null;
 
     await session.withTransaction(async () => {
-      const project = await Project.findById(projectObjectId)
-        .session(session);
+      const project = await Project.findById(projectObjectId).session(session);
 
       if (!project) {
-        throw new Error('Project not found.');
+        throw new Error("Project not found.");
       }
 
       if (actorRole === UserRole.MINI_ADMIN) {
-  const canView = await canUserViewProject(
-    actorId,
-    projectId,
-    session,
-  );
+        const canView = await canUserViewProject(actorId, projectId, session);
 
-  if (!canView) {
-    throw new Error(
-      'You must have active VIEW_PROJECT permission to manage this project.',
-    );
-  }
+        if (!canView) {
+          throw new Error(
+            "You must have active VIEW_PROJECT permission to manage this project.",
+          );
+        }
 
-  const permission = await ProjectPermissionModel.findOne({
-    projectId: projectObjectId,
-    userId: actorObjectId,
-    permission: ProjectPermission.MANAGE_PROJECT_MEMBERS,
-    revokedAt: null,
-  }).session(session);
+        const permission = await ProjectPermissionModel.findOne({
+          projectId: projectObjectId,
+          userId: actorObjectId,
+          permission: ProjectPermission.MANAGE_PROJECT_MEMBERS,
+          revokedAt: null,
+        }).session(session);
 
-  if (!permission) {
-    throw new Error(
-      'You do not have permission to manage project members.',
-    );
-  }
-}
+        if (!permission) {
+          throw new Error(
+            "You do not have permission to manage project members.",
+          );
+        }
+      }
 
       const member = await User.findById(memberObjectId)
-        .select('role accountStatus employmentStatus')
+        .select("role accountStatus employmentStatus")
         .session(session);
 
       if (!member) {
-        throw new Error('Project member not found.');
+        throw new Error("Project member not found.");
       }
 
       if (member.role !== UserRole.DEVELOPER) {
         throw new Error(
-          'Only DEVELOPER accounts can be added to project members.',
+          "Only DEVELOPER accounts can be added to project members.",
         );
       }
 
@@ -456,7 +424,7 @@ export const addProjectMember = async (
         member.employmentStatus !== EmploymentStatus.ACTIVE
       ) {
         throw new Error(
-          'Developer must have an active account and active employment.',
+          "Developer must have an active account and active employment.",
         );
       }
 
@@ -466,9 +434,7 @@ export const addProjectMember = async (
       );
 
       if (alreadyMember) {
-        throw new Error(
-          'This developer is already a member of the project.',
-        );
+        throw new Error("This developer is already a member of the project.");
       }
 
       project.projectMembers.push({
@@ -483,7 +449,7 @@ export const addProjectMember = async (
         {
           actorId: actorObjectId,
           action: ActivityAction.PROJECT_MEMBER_ADDED,
-          resourceType: 'PROJECT',
+          resourceType: "PROJECT",
           resourceId: projectObjectId,
           targetUserId: memberObjectId,
           description: `Developer ${memberObjectId} added to project ${project.code}.`,
@@ -500,7 +466,7 @@ export const addProjectMember = async (
     });
 
     if (!updatedProject) {
-      throw new Error('Project member addition failed.');
+      throw new Error("Project member addition failed.");
     }
 
     return updatedProject;
@@ -522,7 +488,7 @@ export const removeProjectMember = async (
     !mongoose.isValidObjectId(userId) ||
     !mongoose.isValidObjectId(actorId)
   ) {
-    throw new Error('One or more supplied IDs are invalid.');
+    throw new Error("One or more supplied IDs are invalid.");
   }
 
   if (
@@ -530,7 +496,7 @@ export const removeProjectMember = async (
     actorRole !== UserRole.ADMIN &&
     actorRole !== UserRole.MINI_ADMIN
   ) {
-    throw new Error('You are not authorised to manage project members.');
+    throw new Error("You are not authorised to manage project members.");
   }
 
   const projectObjectId = new mongoose.Types.ObjectId(projectId);
@@ -543,72 +509,64 @@ export const removeProjectMember = async (
     let updatedProject = null;
 
     await session.withTransaction(async () => {
-      const project = await Project.findById(projectObjectId)
-        .session(session);
+      const project = await Project.findById(projectObjectId).session(session);
 
       if (!project) {
-        throw new Error('Project not found.');
+        throw new Error("Project not found.");
       }
 
-       if (actorRole === UserRole.MINI_ADMIN) {
-  const canView = await canUserViewProject(
-    actorId,
-    projectId,
-    session,
-  );
+      if (actorRole === UserRole.MINI_ADMIN) {
+        const canView = await canUserViewProject(actorId, projectId, session);
 
-  if (!canView) {
-    throw new Error(
-      'You must have active VIEW_PROJECT permission to manage this project.',
-    );
-  }
+        if (!canView) {
+          throw new Error(
+            "You must have active VIEW_PROJECT permission to manage this project.",
+          );
+        }
 
-  const permission = await ProjectPermissionModel.findOne({
-    projectId: projectObjectId,
-    userId: actorObjectId,
-    permission: ProjectPermission.MANAGE_PROJECT_MEMBERS,
-    revokedAt: null,
-  }).session(session);
+        const permission = await ProjectPermissionModel.findOne({
+          projectId: projectObjectId,
+          userId: actorObjectId,
+          permission: ProjectPermission.MANAGE_PROJECT_MEMBERS,
+          revokedAt: null,
+        }).session(session);
 
-  if (!permission) {
-    throw new Error(
-      'You do not have permission to manage project members.',
-    );
-  }
-}
+        if (!permission) {
+          throw new Error(
+            "You do not have permission to manage project members.",
+          );
+        }
+      }
 
       const memberIndex = project.projectMembers.findIndex(
-
         (existingMember) =>
           existingMember.userId.toString() === memberObjectId.toString(),
       );
 
       if (memberIndex === -1) {
-        throw new Error('Developer is not a member of this project.');
+        throw new Error("Developer is not a member of this project.");
       }
 
       const member = await User.findById(memberObjectId)
-        .select('role')
+        .select("role")
         .session(session);
 
       if (!member || member.role !== UserRole.DEVELOPER) {
         throw new Error(
-          'Only DEVELOPER accounts can be removed from project membership.',
+          "Only DEVELOPER accounts can be removed from project membership.",
         );
       }
 
-            // Prevent removing developers who still have unresolved
+      // Prevent removing developers who still have unresolved
       // task assignments in this project.
       const projectTasks = await Task.find({
         projectId: projectObjectId,
       })
-        .select('_id')
+        .select("_id")
         .session(session)
         .lean();
 
-      const projectTaskIds = projectTasks.map(
-        (task) => task._id,
-      );
+      const projectTaskIds = projectTasks.map((task) => task._id);
 
       if (projectTaskIds.length > 0) {
         const unresolvedAssignment = await TaskAssignment.findOne({
@@ -619,13 +577,13 @@ export const removeProjectMember = async (
             $ne: TaskAssignmentStatus.COMPLETED,
           },
         })
-          .select('_id status')
+          .select("_id status")
           .session(session)
           .lean();
 
         if (unresolvedAssignment) {
           throw new Error(
-            'Developer cannot be removed while they have unresolved task assignments. Complete or unassign all active assignments first.',
+            "Developer cannot be removed while they have unresolved task assignments. Complete or unassign all active assignments first.",
           );
         }
       }
@@ -633,19 +591,19 @@ export const removeProjectMember = async (
       project.projectMembers.splice(memberIndex, 1);
 
       const activeAllocation = await ResourceAllocation.findOne({
-          projectId: projectObjectId,
-          userId: memberObjectId,
-          status: ResourceAllocationStatus.ACTIVE,
-        })
-          .select('_id')
-          .session(session)
-          .lean();
+        projectId: projectObjectId,
+        userId: memberObjectId,
+        status: ResourceAllocationStatus.ACTIVE,
+      })
+        .select("_id")
+        .session(session)
+        .lean();
 
-        if (activeAllocation) {
-          throw new Error(
-            'Developer cannot be removed while they have an active resource allocation on this project. Release or complete the allocation first.',
-          );
-        }
+      if (activeAllocation) {
+        throw new Error(
+          "Developer cannot be removed while they have an active resource allocation on this project. Release or complete the allocation first.",
+        );
+      }
 
       await project.save({ session });
 
@@ -653,7 +611,7 @@ export const removeProjectMember = async (
         {
           actorId: actorObjectId,
           action: ActivityAction.PROJECT_MEMBER_REMOVED,
-          resourceType: 'PROJECT',
+          resourceType: "PROJECT",
           resourceId: projectObjectId,
           targetUserId: memberObjectId,
           description: `Developer ${memberObjectId} removed from project ${project.code}.`,
@@ -668,7 +626,7 @@ export const removeProjectMember = async (
     });
 
     if (!updatedProject) {
-      throw new Error('Project member removal failed.');
+      throw new Error("Project member removal failed.");
     }
 
     return updatedProject;

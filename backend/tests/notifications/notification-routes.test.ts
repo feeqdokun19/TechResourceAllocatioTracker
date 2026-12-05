@@ -358,3 +358,47 @@ test('does not allow request bodies to override the authenticated recipient', as
   assert.equal(response.status, 200);
   assert.equal(response.body.data.length, 0);
 });
+
+test('applies CORS headers to notification API responses', async () => {
+  const clientOrigin =
+    process.env.CLIENT_URL ?? 'http://localhost:5173';
+
+  const response = await request(app)
+    .get('/api/v1/notifications/unread-count')
+    .set('Authorization', `Bearer ${recipientToken}`)
+    .set('Origin', clientOrigin);
+
+  assert.equal(response.status, 200);
+
+  assert.equal(
+    response.headers['access-control-allow-origin'],
+    clientOrigin,
+  );
+
+  assert.equal(
+    response.headers['access-control-allow-credentials'],
+    'true',
+  );
+});
+test('applies CORS headers to malformed JSON parser errors', async () => {
+  const clientOrigin =
+    process.env.CLIENT_URL ?? 'http://localhost:5173';
+
+  const response = await request(app)
+    .post('/api/v1/notifications')
+    .set('Origin', clientOrigin)
+    .set('Content-Type', 'application/json')
+    .send('{"invalid":');
+
+  assert.equal(response.status, 400);
+
+  assert.equal(
+    response.headers['access-control-allow-origin'],
+    clientOrigin,
+  );
+
+  assert.equal(
+    response.headers['access-control-allow-credentials'],
+    'true',
+  );
+});

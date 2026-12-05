@@ -2,16 +2,12 @@
 import { timingSafeEqual } from 'node:crypto';
 import type { Request, Response } from 'express';
 import { createInitialSuperAdmin } from '../services/super-admin-bootstrap.service.js';
-import bcrypt from 'bcryptjs';
-import RefreshToken from '../../auth/models/refresh-token.model.js';
 import { z } from 'zod';
-
-import User, {
-  AccountStatus,
-} from '../../users/models/user.model.js';
-
-import { createUser } from '../../users/services/user.service.js';
 import { createUserSchema } from '../../users/validators/user.validator.js';
+import { resetDevelopmentAccountPassword } from '../services/development-account.service.js';
+import {
+  createDevelopmentTestUser as createDevelopmentTestUserAccount,
+} from '../services/development-test-user.service.js';
 
 /**
  * Development-only test account bootstrap.
@@ -83,21 +79,9 @@ export const createDevelopmentTestUser = async (
       return;
     }
 
-    // Create the account using the existing secure user service.
-    const createdUser = await createUser(validationResult.data);
-
-    // Activate this development test account.
-    const activatedUser = await User.findByIdAndUpdate(
-      createdUser._id,
-      { accountStatus: AccountStatus.ACTIVE },
-      { new: true },
-    )
-      .select('-passwordHash')
-      .lean();
-
-    if (!activatedUser) {
-      throw new Error('Test account activation failed.');
-    }
+    const activatedUser = await createDevelopmentTestUserAccount(
+      validationResult.data,
+    );
 
     res.status(201).json({
       success: true,
@@ -123,6 +107,16 @@ export const createDevelopmentTestUser = async (
 
     if (message === 'Invalid department ID') {
       res.status(400).json({
+        success: false,
+        message,
+      });
+      return;
+    }
+
+    if (
+      message.includes('active SUPER_ADMIN account is required')
+    ) {
+      res.status(409).json({
         success: false,
         message,
       });
@@ -271,7 +265,15 @@ export const resetDevelopmentUserPassword = async (
     const configuredSecret = process.env.DEV_BOOTSTRAP_SECRET;
     const suppliedSecret = req.get('x-dev-bootstrap-secret');
 
-    if (!configuredSecret || !suppliedSecret) {
+    if (!configuredSecret) {
+      res.status(503).json({
+        success: false,
+        message: 'Development bootstrap is not configured.',
+      });
+      return;
+    }
+
+    if (!suppliedSecret) {
       res.status(401).json({
         success: false,
         message: 'Development bootstrap authentication required.',
@@ -311,49 +313,39 @@ export const resetDevelopmentUserPassword = async (
       return;
     }
 
-    const user = await User.findOne({
-      email: validation.data.email,
-    }).select('+passwordHash');
-
-    if (!user) {
-      res.status(404).json({
-        success: false,
-        message: 'User account not found.',
-      });
-      return;
-    }
-
-    const passwordHash = await bcrypt.hash(
+    const result = await resetDevelopmentAccountPassword(
+      validation.data.email,
       validation.data.newPassword,
-      12,
-    );
-
-    const now = new Date();
-
-    user.passwordHash = passwordHash;
-    user.passwordChangedAt = now;
-
-    await user.save();
-
-    await RefreshToken.updateMany(
-      {
-        userId: user._id,
-        revokedAt: null,
-      },
-      {
-        $set: { revokedAt: now },
-      },
     );
 
     res.status(200).json({
       success: true,
       message: 'Development test account password reset successfully.',
-      data: {
-        email: user.email,
-        passwordChangedAt: user.passwordChangedAt,
-      },
+      data: result,
     });
   } catch (error: unknown) {
+    if (
+      error instanceof Error &&
+      error.message === 'User account not found.'
+    ) {
+      res.status(404).json({
+        success: false,
+        message: error.message,
+      });
+      return;
+    }
+
+    if (
+      error instanceof Error &&
+      error.message.startsWith('Only DEVELOPER accounts')
+    ) {
+      res.status(403).json({
+        success: false,
+        message: error.message,
+      });
+      return;
+    }
+
     console.error('Development password reset error:', error);
 
     res.status(500).json({

@@ -5,6 +5,8 @@ import Department, {
   DepartmentStatus,
 } from '../models/department.model.js';
 
+import { ActivityAction } from '../../audit/models/activity-log.model.js';
+import { createActivityLog } from '../../audit/services/activity-log.service.js';
 
 import User, {
   AccountStatus,
@@ -18,17 +20,55 @@ import type {
 } from '../validators/department.validator.js';
 
 
-export const createDepartment = async (input: CreateDepartmentInput) => {
+export const createDepartment = async (
+  input: CreateDepartmentInput,
+  actorId: string,
+) => {
+  const session = await mongoose.startSession();
+
   try {
-    const department = await Department.create({
-      name: input.name,
-      code: input.code,
-      description: input.description ?? '',
-      status: DepartmentStatus.ACTIVE,
-      headOfDepartmentId: null,
+    let createdDepartment = null;
+
+    await session.withTransaction(async () => {
+      const [department] = await Department.create(
+        [
+          {
+            name: input.name,
+            code: input.code,
+            description: input.description ?? '',
+            status: DepartmentStatus.ACTIVE,
+            headOfDepartmentId: null,
+          },
+        ],
+        { session },
+      );
+
+      if (!department) {
+        throw new Error('Department creation failed.');
+      }
+
+      await createActivityLog(
+        {
+          actorId: new mongoose.Types.ObjectId(actorId),
+          action: ActivityAction.DEPARTMENT_CREATED,
+          resourceType: 'DEPARTMENT',
+          resourceId: department._id,
+          description: `Created department "${department.name}".`,
+          metadata: {
+            departmentCode: department.code,
+          },
+        },
+        session,
+      );
+
+      createdDepartment = department;
     });
 
-    return department;
+    if (!createdDepartment) {
+      throw new Error('Department creation failed.');
+    }
+
+    return createdDepartment;
   } catch (error: unknown) {
     if (
       error instanceof mongoose.mongo.MongoServerError &&
@@ -38,6 +78,8 @@ export const createDepartment = async (input: CreateDepartmentInput) => {
     }
 
     throw error;
+  } finally {
+    await session.endSession();
   }
 };
 
@@ -57,6 +99,7 @@ export const getDepartments = async () => {
 export const appointDepartmentHead = async (
   departmentId: string,
   userId: string,
+  actorId: string,
 ) => {
   if (
     !mongoose.isValidObjectId(departmentId) ||
@@ -121,6 +164,21 @@ export const appointDepartmentHead = async (
 
       await department.save({ session });
 
+      await createActivityLog(
+        {
+          actorId: new mongoose.Types.ObjectId(actorId),
+          action: ActivityAction.DEPARTMENT_HEAD_APPOINTED,
+          resourceType: 'DEPARTMENT',
+          resourceId: department._id,
+          targetUserId: userObjectId,
+          description: `Appointed a Head of Department for "${department.name}".`,
+          metadata: {
+            headOfDepartmentId: userObjectId.toString(),
+          },
+        },
+        session,
+      );
+
       updatedDepartment = department;
     });
 
@@ -148,6 +206,7 @@ export const appointDepartmentHead = async (
 
 export const removeDepartmentHead = async (
   departmentId: string,
+  actorId: string,
 ) => {
   if (!mongoose.isValidObjectId(departmentId)) {
     throw new Error('Invalid department ID.');
@@ -175,9 +234,26 @@ export const removeDepartmentHead = async (
         );
       }
 
+      const formerHeadId = department.headOfDepartmentId;
+
       department.headOfDepartmentId = null;
 
       await department.save({ session });
+
+      await createActivityLog(
+        {
+          actorId: new mongoose.Types.ObjectId(actorId),
+          action: ActivityAction.DEPARTMENT_HEAD_REMOVED,
+          resourceType: 'DEPARTMENT',
+          resourceId: department._id,
+          targetUserId: formerHeadId,
+          description: `Removed the Head of Department from "${department.name}".`,
+          metadata: {
+            formerHeadId: formerHeadId.toString(),
+          },
+        },
+        session,
+      );
 
       updatedDepartment = department;
     });
@@ -195,28 +271,58 @@ export const removeDepartmentHead = async (
 export const updateDepartment = async (
   departmentId: string,
   input: UpdateDepartmentInput,
+  actorId: string,
 ) => {
   if (!mongoose.isValidObjectId(departmentId)) {
     throw new Error('Invalid department ID.');
   }
 
-  try {
-    const department = await Department.findByIdAndUpdate(
-      departmentId,
-      {
-        $set: input,
-      },
-      {
-        new: true,
-        runValidators: true,
-      },
-    ).lean();
+  const session = await mongoose.startSession();
 
-    if (!department) {
-      throw new Error('Department not found.');
+  try {
+    let updatedDepartment = null;
+
+    await session.withTransaction(async () => {
+      const department = await Department.findById(
+        departmentId,
+      ).session(session);
+
+      if (!department) {
+        throw new Error('Department not found.');
+      }
+
+      const changes = Object.keys(input);
+
+      for (const [key, value] of Object.entries(input)) {
+        if (value !== undefined) {
+          department.set(key, value);
+        }
+      }
+
+      await department.save({ session });
+
+      await createActivityLog(
+        {
+          actorId: new mongoose.Types.ObjectId(actorId),
+          action: ActivityAction.DEPARTMENT_UPDATED,
+          resourceType: 'DEPARTMENT',
+          resourceId: department._id,
+          description: `Updated department "${department.name}".`,
+          metadata: {
+            changedFields: changes,
+          },
+        },
+        session,
+      );
+
+      updatedDepartment = department;
+    });
+
+    if (!updatedDepartment) {
+      throw new Error('Department update failed.');
     }
 
-    return department;
+    return updatedDepartment;
   } catch (error: unknown) {
     if (
       error instanceof mongoose.mongo.MongoServerError &&
@@ -228,6 +334,7 @@ export const updateDepartment = async (
     }
 
     throw error;
+  } finally {
+    await session.endSession();
   }
 };
-

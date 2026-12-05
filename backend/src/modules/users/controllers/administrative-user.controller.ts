@@ -42,10 +42,11 @@ export const createAdministrativeUserController = async (
     }
 
     // Create the account using the authenticated creator's role.
-const user = await createAdministrativeUser(
-  validationResult.data,
-  req.user.role as UserRole,
-);
+    const user = await createAdministrativeUser(
+      validationResult.data,
+      req.user.role as UserRole,
+      req.user.id,
+    );
 
     res.status(201).json({
       success: true,

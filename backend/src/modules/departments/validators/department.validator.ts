@@ -70,3 +70,15 @@ export const updateDepartmentSchema = z.object({
 export type UpdateDepartmentInput = z.infer<
   typeof updateDepartmentSchema
 >;
+
+export const appointDepartmentHeadSchema = z
+  .object({
+    userId: z
+      .string()
+      .regex(/^[a-fA-F0-9]{24}$/, 'Invalid user ID.'),
+  })
+  .strict();
+
+export type AppointDepartmentHeadInput = z.infer<
+  typeof appointDepartmentHeadSchema
+>;
