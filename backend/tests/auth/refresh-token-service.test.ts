@@ -31,6 +31,7 @@ const createUser = async (
   overrides: Partial<{
     accountStatus: AccountStatus;
     employmentStatus: EmploymentStatus;
+    tokenVersion: number;
   }> = {},
 ) => {
   const uniqueId = new mongoose.Types.ObjectId().toString();
@@ -45,11 +46,15 @@ const createUser = async (
     designation: 'Test Developer',
     accountStatus: overrides.accountStatus ?? AccountStatus.ACTIVE,
     employmentStatus: overrides.employmentStatus ?? EmploymentStatus.ACTIVE,
+    tokenVersion: overrides.tokenVersion ?? 0,
   });
 };
 
-const createStoredRefreshToken = async (userId: mongoose.Types.ObjectId) => {
-  const token = generateRefreshToken(userId.toString());
+const createStoredRefreshToken = async (
+  userId: mongoose.Types.ObjectId,
+  tokenVersion = 0,
+) => {
+  const token = generateRefreshToken(userId.toString(), tokenVersion);
   const payload = verifyRefreshToken(token);
 
   assert.ok(payload.exp);
@@ -214,6 +219,48 @@ test('rejects a token that has expired in the database', async () => {
       error.code === 'INVALID_TOKEN' &&
       error.statusCode === 401,
   );
+});
+
+test('rejects an outdated token version and revokes remaining sessions', async () => {
+  const user = await createUser({ tokenVersion: 1 });
+
+  const outdatedToken = await createStoredRefreshToken(user._id, 0);
+  const currentToken = await createStoredRefreshToken(user._id, 1);
+
+  await assert.rejects(
+    rotateRefreshToken(outdatedToken),
+    (error: unknown) =>
+      error instanceof AuthError &&
+      error.code === 'INVALID_TOKEN' &&
+      error.statusCode === 401,
+  );
+
+  const activeTokens = await RefreshToken.countDocuments({
+    userId: user._id,
+    revokedAt: null,
+  });
+
+  assert.equal(activeTokens, 0);
+
+  const outdatedRecord = await RefreshToken.findOne({
+    tokenHash: hashToken(outdatedToken),
+  }).select('+tokenHash');
+
+  const currentRecord = await RefreshToken.findOne({
+    tokenHash: hashToken(currentToken),
+  }).select('+tokenHash');
+
+  assert.ok(outdatedRecord?.revokedAt);
+  assert.ok(currentRecord?.revokedAt);
+});
+
+test('issues replacement tokens using the current token version', async () => {
+  const user = await createUser({ tokenVersion: 3 });
+  const originalToken = await createStoredRefreshToken(user._id, 3);
+
+  const result = await rotateRefreshToken(originalToken);
+
+  assert.equal(verifyRefreshToken(result.refreshToken).tokenVersion, 3);
 });
 
 test('rejects refresh for an inactive account and revokes its sessions', async () => {

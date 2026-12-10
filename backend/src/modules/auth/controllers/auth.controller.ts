@@ -1,13 +1,16 @@
 
 import type { Request, Response } from 'express';
+import type { AuthenticatedRequest } from '../../../middleware/auth.middleware.js';
 
 import { AuthError } from '../errors/auth.error.js';
 
 import { loginSchema } from '../validators/auth.validator.js';
+import { changePasswordSchema } from '../validators/auth.validator.js';
 
 import { loginUser } from '../services/auth.service.js';
 import { rotateRefreshToken } from '../services/refresh-token.service.js';
 import { logoutUser } from '../services/logout.service.js';
+import { changeUserPassword } from '../services/password-change.service.js';
 
 import { verifyRefreshToken } from '../services/token.service.js';
 
@@ -183,6 +186,65 @@ export async function logoutController(
     res.status(500).json({
       success: false,
       message: 'Unable to complete logout. Please try again.',
+    });
+  }
+}
+
+
+export async function changePasswordController(
+  req: Request,
+  res: Response,
+): Promise<void> {
+  try {
+    const authenticatedRequest = req as AuthenticatedRequest;
+    const authenticatedUser = authenticatedRequest.user;
+
+    if (!authenticatedUser) {
+      res.status(401).json({
+        success: false,
+        message: 'Authentication is required.',
+        code: 'INVALID_TOKEN',
+      });
+      return;
+    }
+
+    const validation = changePasswordSchema.safeParse(req.body);
+
+    if (!validation.success) {
+      res.status(400).json({
+        success: false,
+        message: 'Invalid password-change details.',
+        errors: validation.error.flatten().fieldErrors,
+      });
+      return;
+    }
+
+    await changeUserPassword({
+      userId: authenticatedUser.id,
+      input: validation.data,
+      ipAddress: req.ip,
+      userAgent: req.get('user-agent'),
+    });
+
+    clearRefreshCookie(res);
+
+    res.status(200).json({
+      success: true,
+      message: 'Password changed successfully. Please sign in again.',
+    });
+  } catch (error) {
+    if (error instanceof AuthError) {
+      res.status(error.statusCode).json({
+        success: false,
+        message: error.message,
+        code: error.code,
+      });
+      return;
+    }
+
+    res.status(500).json({
+      success: false,
+      message: 'Unable to change password. Please try again later.',
     });
   }
 }

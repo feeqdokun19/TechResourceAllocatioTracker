@@ -227,6 +227,54 @@ export const getProjectsForUser = async (user: ProjectAccessUser) => {
   return Project.find(filter).sort({ createdAt: -1 }).lean();
 };
 
+export const getProjectForUser = async (
+  projectId: string,
+  userId: string,
+) => {
+  if (!mongoose.isValidObjectId(projectId)) {
+    throw new Error("Invalid project ID.");
+  }
+
+  if (!mongoose.isValidObjectId(userId)) {
+    throw new Error("Invalid user ID.");
+  }
+
+  const canView = await canUserViewProject(userId, projectId);
+
+  if (!canView) {
+    throw new Error("Project not found.");
+  }
+
+  const project = await Project.findById(projectId)
+    .populate({
+      path: "departmentId",
+      select: "name code description status",
+    })
+    .populate({
+      path: "ownerId",
+      select: "firstName lastName email employeeId role designation",
+    })
+    .populate({
+      path: "createdBy",
+      select: "firstName lastName email employeeId role designation",
+    })
+    .populate({
+      path: "projectMembers.userId",
+      select: "firstName lastName email employeeId role designation departmentId",
+    })
+    .populate({
+      path: "projectMembers.addedBy",
+      select: "firstName lastName employeeId role",
+    })
+    .lean();
+
+  if (!project) {
+    throw new Error("Project not found.");
+  }
+
+  return project;
+};
+
 export const updateProject = async (
   projectId: string,
   input: UpdateProjectInput,

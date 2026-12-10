@@ -32,3 +32,27 @@ export const refreshTokenSchema = z.object({
 export type LoginInput = z.infer<typeof loginSchema>;
 
 export type RefreshTokenInput = z.infer<typeof refreshTokenSchema>;
+
+
+/**
+ * Change-password validation schema.
+ */
+export const changePasswordSchema = z.object({
+  currentPassword: z
+    .string()
+    .min(1, 'Current password is required')
+    .max(128, 'Invalid current password'),
+
+  newPassword: z
+    .string()
+    .min(12, 'New password must contain at least 12 characters')
+    .max(128, 'New password must not exceed 128 characters'),
+}).strict().refine(
+  (value) => value.currentPassword !== value.newPassword,
+  {
+    message: 'New password must be different from the current password',
+    path: ['newPassword'],
+  },
+);
+
+export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;

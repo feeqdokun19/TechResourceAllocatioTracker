@@ -1,0 +1,107 @@
+services:
+  mongodb:
+    image: mongo:7
+    container_name: trat-mongodb
+    command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
+    volumes:
+      - trat-mongodb-data:/data/db
+    networks:
+      - database-network
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "mongosh",
+          "--quiet",
+          "--eval",
+          "db.adminCommand({ ping: 1 }).ok"
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    restart: unless-stopped
+
+  mongo-init:
+    image: mongo:7
+    container_name: trat-mongo-init
+    depends_on:
+      mongodb:
+        condition: service_healthy
+    volumes:
+      - ./deploy/mongo/init-replica.js:/scripts/init-replica.js:ro
+    networks:
+      - database-network
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        until mongosh mongodb:27017/admin --quiet --eval "db.adminCommand({ping:1})" >/dev/null 2>&1; do
+          sleep 2
+        done
+
+        mongosh mongodb:27017/admin --quiet /scripts/init-replica.js
+
+        until mongosh mongodb:27017/admin --quiet --eval "quit(rs.status().myState === 1 ? 0 : 1)" >/dev/null 2>&1; do
+          sleep 2
+        done
+
+        echo "MongoDB replica set is PRIMARY."
+    restart: "no"
+
+  backend:
+    image: trat-backend:local
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: trat-backend
+    env_file:
+      - .env.compose
+    expose:
+      - "5050"
+    depends_on:
+      mongo-init:
+        condition: service_completed_successfully
+    networks:
+      - application-network
+      - database-network
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:5050/api/v1/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+
+  frontend:
+    image: trat-frontend:local
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+      args:
+        VITE_API_BASE_URL: /api/v1
+    container_name: trat-frontend
+    ports:
+      - "8082:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - application-network
+    restart: unless-stopped
+
+volumes:
+  trat-mongodb-data:
+    name: trat-mongodb-data
+
+networks:
+  application-network:
+    name: trat-application-network
+  database-network:
+    name: trat-database-network
+    internal: true

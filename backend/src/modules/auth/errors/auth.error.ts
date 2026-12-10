@@ -3,7 +3,8 @@ export type AuthErrorCode =
   | 'INVALID_CREDENTIALS'
   | 'INVALID_TOKEN'
   | 'TOKEN_REPLAY'
-  | 'ACCOUNT_INACTIVE';
+  | 'ACCOUNT_INACTIVE'
+  | 'PASSWORD_CHANGE_REQUIRED';
 
 export class AuthError extends Error {
   constructor(

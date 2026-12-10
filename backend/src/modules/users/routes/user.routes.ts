@@ -21,6 +21,8 @@ import {
 import { activateAdministrativeAccountController } from "../controllers/account-activation.controller.js";
 
 import { listStaffDirectoryController } from "../controllers/staff-directory.controller.js";
+import { resetUserPasswordController } from "../controllers/password-reset.controller.js";
+import { listManagedAccountsController } from "../controllers/account-directory.controller.js";
 
 const router = Router();
 
@@ -31,6 +33,19 @@ const router = Router();
  * The service policy enforces role and department visibility.
  */
 router.get("/directory", authenticate, listStaffDirectoryController);
+
+/**
+ * Administrative account directory.
+ *
+ * Only SUPER_ADMIN and ADMIN can retrieve managed accounts.
+ * This is separate from the staff directory and includes all account statuses.
+ */
+router.get(
+  "/accounts",
+  authenticate,
+  authorize(UserRole.SUPER_ADMIN, UserRole.ADMIN),
+  listManagedAccountsController,
+);
 
 /**
  * Administrative user routes
@@ -45,6 +60,14 @@ router.post(
   authenticate,
   authorize(UserRole.SUPER_ADMIN, UserRole.ADMIN),
   createAdministrativeUserController,
+);
+
+// Reset another user's password. The service enforces additional role restrictions.
+router.post(
+  "/:userId/reset-password",
+  authenticate,
+  authorize(UserRole.SUPER_ADMIN, UserRole.ADMIN),
+  resetUserPasswordController,
 );
 
 router.patch(

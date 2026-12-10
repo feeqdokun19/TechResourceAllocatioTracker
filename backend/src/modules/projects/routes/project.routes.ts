@@ -16,6 +16,7 @@ import {
 import {
   addProjectMemberController,
   createProjectController,
+  getProjectController,
   getProjectsController,
   grantProjectPermissionController,
   removeProjectMemberController,
@@ -48,6 +49,13 @@ router.get(
   '/',
   authenticate,
   getProjectsController,
+);
+
+// Retrieve one project after checking the authenticated user's access.
+router.get(
+  '/:projectId',
+  authenticate,
+  getProjectController,
 );
 
 // Grant project-level permission: SUPER_ADMIN and ADMIN only.

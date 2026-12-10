@@ -5,6 +5,7 @@ import {
   loginController,
   refreshController,
   logoutController,
+  changePasswordController,
 } from '../controllers/auth.controller.js';
 
 import type { AuthenticatedRequest } from '../../../middleware/auth.middleware.js';
@@ -44,6 +45,13 @@ router.post(
 
 // Get the currently authenticated user's profile
 // Get the currently authenticated user's profile
+router.post(
+  '/change-password',
+  authenticate,
+  validateRequestOrigin,
+  changePasswordController,
+);
+
 router.get('/me', authenticate, (req, res) => {
   const authenticatedRequest = req as AuthenticatedRequest;
 

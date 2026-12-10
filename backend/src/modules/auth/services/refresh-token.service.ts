@@ -105,6 +105,18 @@ export async function rotateRefreshToken(rawToken: string) {
         return;
       }
 
+      // Reject refresh tokens issued before a password reset.
+      if (payload.tokenVersion !== user.tokenVersion) {
+        await RefreshToken.updateMany(
+          { userId, revokedAt: null },
+          { $set: { revokedAt: now } },
+          { session },
+        );
+
+        outcome = { status: 'invalid' };
+        return;
+      }
+
       // Inactive accounts lose their remaining refresh sessions.
       if (
         user.accountStatus !== AccountStatus.ACTIVE ||
@@ -120,8 +132,14 @@ export async function rotateRefreshToken(rawToken: string) {
         return;
       }
 
-      const newAccessToken = generateAccessToken(userId.toString());
-      const newRefreshToken = generateRefreshToken(userId.toString());
+      const newAccessToken = generateAccessToken(
+        userId.toString(),
+        user.tokenVersion,
+      );
+      const newRefreshToken = generateRefreshToken(
+        userId.toString(),
+        user.tokenVersion,
+      );
 
       const newPayload = verifyRefreshToken(newRefreshToken);
 

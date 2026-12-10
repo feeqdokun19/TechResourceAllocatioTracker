@@ -63,20 +63,9 @@ export async function loginUser(input: LoginInput) {
     );
   }
 
-  // Generate both tokens.
-  const accessToken = generateAccessToken(user._id.toString());
-  const refreshToken = generateRefreshToken(user._id.toString());
-
-  // Verify the generated refresh token to obtain its expiry.
-  const verifiedRefreshToken = verifyRefreshToken(refreshToken);
-
-  if (!verifiedRefreshToken.exp) {
-    throw new Error('Refresh token expiration could not be determined');
-  }
-
-  const refreshTokenExpiresAt = new Date(
-    verifiedRefreshToken.exp * 1000,
-  );
+  // Tokens are generated inside the transaction using the latest user version.
+  let accessToken = '';
+  let refreshToken = '';
 
  // Store the refresh token and update lastLoginAt atomically.
 const session = await mongoose.startSession();
@@ -86,9 +75,24 @@ let safeUser;
 try {
   safeUser = await session.withTransaction(async () => {
     // Recheck the account inside the transaction.
-    const currentUser = await User.findById(user._id).session(session);
+    const currentUser = await User.findById(user._id)
+      .select('+passwordHash')
+      .session(session);
 
     if (!currentUser) {
+      throw new AuthError(
+        'INVALID_CREDENTIALS',
+        'Invalid email or password',
+        401,
+      );
+    }
+
+    const currentPasswordMatches = await bcrypt.compare(
+      input.password,
+      currentUser.passwordHash,
+    );
+
+    if (!currentPasswordMatches) {
       throw new AuthError(
         'INVALID_CREDENTIALS',
         'Invalid email or password',
@@ -107,13 +111,32 @@ try {
       );
     }
 
+    accessToken = generateAccessToken(
+      currentUser._id.toString(),
+      currentUser.tokenVersion,
+    );
+    refreshToken = generateRefreshToken(
+      currentUser._id.toString(),
+      currentUser.tokenVersion,
+    );
+
+    const verifiedRefreshToken = verifyRefreshToken(refreshToken);
+
+    if (!verifiedRefreshToken.exp) {
+      throw new Error('Refresh token expiration could not be determined');
+    }
+
+    const refreshTokenExpiresAt = new Date(
+      verifiedRefreshToken.exp * 1000,
+    );
+
     await RefreshToken.create(
       [
         {
           userId: currentUser._id,
           tokenHash: hashRefreshToken(refreshToken),
           expiresAt: refreshTokenExpiresAt,
-                },
+        },
       ],
       { session },
     );

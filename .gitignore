@@ -31,3 +31,16 @@ coverage/
 
 # Editor backup files
 *.save
+
+# Production deployment secrets and certificates
+deploy/production.env
+deploy/production.env.*
+!deploy/production.env.example
+deploy/secrets/
+deploy/tls/
+deploy/mongo/mongo-keyfile
+**/*.pem
+**/*.key
+**/*.crt
+**/*.p12
+**/*.pfx

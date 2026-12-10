@@ -266,3 +266,137 @@ test('rejects an empty user ID when generating tokens', () => {
     /A valid user ID is required/,
   );
 });
+
+test('generates access and refresh tokens with the supplied token version', () => {
+  const accessToken = generateAccessToken(TEST_USER_ID, 3);
+  const refreshToken = generateRefreshToken(TEST_USER_ID, 3);
+
+  assert.equal(verifyAccessToken(accessToken).tokenVersion, 3);
+  assert.equal(verifyRefreshToken(refreshToken).tokenVersion, 3);
+});
+
+test('rejects invalid token versions when generating tokens', () => {
+  for (const invalidVersion of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+    assert.throws(
+      () => generateAccessToken(TEST_USER_ID, invalidVersion),
+      /A valid token version is required/,
+    );
+
+    assert.throws(
+      () => generateRefreshToken(TEST_USER_ID, invalidVersion),
+      /A valid token version is required/,
+    );
+  }
+});
+
+test('accepts legacy tokens without a token version as version zero', () => {
+  const token = jwt.sign(
+    { tokenType: 'access' },
+    process.env.JWT_ACCESS_SECRET!,
+    {
+      algorithm: 'HS256',
+      subject: TEST_USER_ID,
+      issuer: 'trat-api',
+      audience: 'trat-client',
+      expiresIn: '15m',
+    },
+  );
+
+  const payload = verifyAccessToken(token);
+
+  assert.equal(payload.sub, TEST_USER_ID);
+  assert.equal(payload.tokenVersion, 0);
+});
+
+test('rejects tokens with malformed token version claims', () => {
+  const invalidVersions = [-1, 1.5, '3'];
+
+  for (const tokenVersion of invalidVersions) {
+    const token = jwt.sign(
+      { tokenType: 'access', tokenVersion },
+      process.env.JWT_ACCESS_SECRET!,
+      {
+        algorithm: 'HS256',
+        subject: TEST_USER_ID,
+        issuer: 'trat-api',
+        audience: 'trat-client',
+        expiresIn: '15m',
+      },
+    );
+
+    assert.throws(
+      () => verifyAccessToken(token),
+      (error: unknown) =>
+        error instanceof AuthError &&
+        error.code === 'INVALID_TOKEN' &&
+        error.statusCode === 401,
+    );
+  }
+});
+
+test('generates access and refresh tokens with the supplied token version', () => {
+  const accessToken = generateAccessToken(TEST_USER_ID, 3);
+  const refreshToken = generateRefreshToken(TEST_USER_ID, 3);
+
+  assert.equal(verifyAccessToken(accessToken).tokenVersion, 3);
+  assert.equal(verifyRefreshToken(refreshToken).tokenVersion, 3);
+});
+
+test('rejects invalid token versions when generating tokens', () => {
+  for (const invalidVersion of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+    assert.throws(
+      () => generateAccessToken(TEST_USER_ID, invalidVersion),
+      /A valid token version is required/,
+    );
+
+    assert.throws(
+      () => generateRefreshToken(TEST_USER_ID, invalidVersion),
+      /A valid token version is required/,
+    );
+  }
+});
+
+test('accepts legacy tokens without a token version as version zero', () => {
+  const token = jwt.sign(
+    { tokenType: 'access' },
+    process.env.JWT_ACCESS_SECRET!,
+    {
+      algorithm: 'HS256',
+      subject: TEST_USER_ID,
+      issuer: 'trat-api',
+      audience: 'trat-client',
+      expiresIn: '15m',
+    },
+  );
+
+  const payload = verifyAccessToken(token);
+
+  assert.equal(payload.sub, TEST_USER_ID);
+  assert.equal(payload.tokenVersion, 0);
+});
+
+test('rejects tokens with malformed token version claims', () => {
+  const invalidVersions = [-1, 1.5, '3'];
+
+  for (const tokenVersion of invalidVersions) {
+    const token = jwt.sign(
+      { tokenType: 'access', tokenVersion },
+      process.env.JWT_ACCESS_SECRET!,
+      {
+        algorithm: 'HS256',
+        subject: TEST_USER_ID,
+        issuer: 'trat-api',
+        audience: 'trat-client',
+        expiresIn: '15m',
+      },
+    );
+
+    assert.throws(
+      () => verifyAccessToken(token),
+      (error: unknown) =>
+        error instanceof AuthError &&
+        error.code === 'INVALID_TOKEN' &&
+        error.statusCode === 401,
+    );
+  }
+});

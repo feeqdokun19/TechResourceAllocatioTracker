@@ -17,6 +17,10 @@ import reportRoutes from "./modules/reports/routes/report.routes.js";
 
 const app = express();
 
+// Trust exactly one reverse proxy (Nginx).
+// Nginx overwrites X-Forwarded-For with the actual client IP.
+app.set("trust proxy", 1);
+
 // Security and request middleware
 app.use(helmet());
 

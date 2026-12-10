@@ -4,6 +4,7 @@ import {
   createDevelopmentTestUser,
   createDevelopmentSuperAdmin,
   resetDevelopmentUserPassword,
+  resetDevelopmentSuperAdminPassword,
 } from '../controllers/dev-bootstrap.controller.js';
 
 const router = Router();
@@ -15,5 +16,10 @@ router.post('/bootstrap-user', createDevelopmentTestUser);
 router.post('/bootstrap-super-admin', createDevelopmentSuperAdmin);
 
 router.patch('/reset-user-password', resetDevelopmentUserPassword);
+
+router.patch(
+  '/reset-super-admin-password',
+  resetDevelopmentSuperAdminPassword,
+);
 
 export default router;

@@ -24,6 +24,7 @@ import {
 } from '../../src/modules/projects/services/project-access.service.js';
 
 import {
+  getProjectForUser,
   getProjectsForUser,
 } from '../../src/modules/projects/services/project.service.js';
 
@@ -448,5 +449,79 @@ test('missing user is rejected', async () => {
       projectA.toString(),
     ),
     /User not found/,
+  );
+});
+
+
+test('authorised user retrieves project details with populated user references', async () => {
+  const project = await getProjectForUser(
+    projectA.toString(),
+    superAdminId.toString(),
+  );
+
+  assert.equal(project.name, 'Access Test ACCESS-PROJECT-A');
+  assert.equal(project.code, 'ACCESS-PROJECT-A');
+
+  assert.equal(typeof project.ownerId, 'object');
+  assert.equal(project.ownerId.firstName, 'Access');
+  assert.equal(project.ownerId.email, 'access-super-admin@example.test');
+
+  assert.equal(typeof project.createdBy, 'object');
+  assert.equal(project.createdBy.email, 'access-super-admin@example.test');
+
+  assert.equal(project.projectMembers.length, 1);
+  assert.equal(typeof project.projectMembers[0].userId, 'object');
+  assert.equal(project.projectMembers[0].userId.role, UserRole.DEVELOPER);
+  assert.equal(typeof project.projectMembers[0].addedBy, 'object');
+});
+
+test('user without project visibility cannot retrieve project details', async () => {
+  const developer = await createUser(
+    UserRole.DEVELOPER,
+    'unauthorised-details-viewer',
+  );
+
+  await assert.rejects(
+    getProjectForUser(
+      projectB.toString(),
+      developer._id.toString(),
+    ),
+    /Project not found/,
+  );
+});
+
+test('project details retrieval rejects invalid project ID', async () => {
+  await assert.rejects(
+    getProjectForUser(
+      'invalid-project-id',
+      superAdminId.toString(),
+    ),
+    /Invalid project ID/,
+  );
+});
+
+test('project details retrieval rejects invalid user ID', async () => {
+  await assert.rejects(
+    getProjectForUser(
+      projectA.toString(),
+      'invalid-user-id',
+    ),
+    /Invalid user ID/,
+  );
+});
+
+test('inactive user cannot retrieve project details', async () => {
+  const suspendedAdmin = await createUser(
+    UserRole.ADMIN,
+    'suspended-details-viewer',
+    { accountStatus: AccountStatus.SUSPENDED },
+  );
+
+  await assert.rejects(
+    getProjectForUser(
+      projectA.toString(),
+      suspendedAdmin._id.toString(),
+    ),
+    /account or employment is not active/,
   );
 });

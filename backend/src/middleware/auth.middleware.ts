@@ -21,6 +21,8 @@ export interface AuthenticatedRequest extends Request {
     role: UserRole;
     departmentId: string | null;
     managerScope?: ManagerScope;
+    tokenVersion: number;
+    mustChangePassword: boolean;
   };
 }
 
@@ -62,7 +64,7 @@ export async function authenticate(
 
     const user = await User.findById(payload.sub)
       .select(
-        'firstName lastName email role departmentId managerScope accountStatus employmentStatus',
+        'firstName lastName email role departmentId managerScope accountStatus employmentStatus tokenVersion mustChangePassword',
       )
       .lean();
 
@@ -73,6 +75,10 @@ export async function authenticate(
         401,
       );
     }
+
+    // Preserve compatibility with accounts created before these fields existed.
+    const currentTokenVersion = user.tokenVersion ?? 0;
+    const mustChangePassword = user.mustChangePassword ?? false;
 
     if (
       user.accountStatus !== AccountStatus.ACTIVE ||
@@ -85,6 +91,25 @@ export async function authenticate(
       );
     }
 
+    if (payload.tokenVersion !== currentTokenVersion) {
+      throw new AuthError(
+        'INVALID_TOKEN',
+        'Your authentication session is no longer valid. Please sign in again.',
+        401,
+      );
+    }
+
+    const isPasswordChangeRoute =
+      req.path === '/me' || req.path === '/change-password';
+
+    if (mustChangePassword && !isPasswordChangeRoute) {
+      throw new AuthError(
+        'PASSWORD_CHANGE_REQUIRED',
+        'You must change your temporary password before continuing.',
+        403,
+      );
+    }
+
     req.user = {
       id: user._id.toString(),
       email: user.email,
@@ -93,6 +118,8 @@ export async function authenticate(
       role: user.role,
       departmentId: user.departmentId?.toString() ?? null,
       managerScope: user.managerScope,
+      tokenVersion: currentTokenVersion,
+      mustChangePassword,
     };
 
     next();

@@ -28,6 +28,7 @@ import {
 import {
   addProjectMember,
   createProject,
+  getProjectForUser,
   getProjectsForUser,
   removeProjectMember,
   updateProject,
@@ -165,6 +166,75 @@ export const getProjectsController = async (
     res.status(500).json({
       success: false,
       message: 'An unexpected error occurred while retrieving projects.',
+    });
+  }
+};
+
+
+export const getProjectController = async (
+  req: AuthenticatedRequest,
+  res: Response,
+): Promise<void> => {
+  if (!req.user) {
+    res.status(401).json({
+      success: false,
+      message: 'Authentication is required.',
+    });
+    return;
+  }
+
+  const projectId = req.params.projectId;
+
+  if (
+    typeof projectId !== 'string' ||
+    !mongoose.isValidObjectId(projectId)
+  ) {
+    res.status(400).json({
+      success: false,
+      message: 'A valid project ID is required.',
+    });
+    return;
+  }
+
+  try {
+    const project = await getProjectForUser(
+      projectId,
+      req.user.id,
+    );
+
+    res.status(200).json({
+      success: true,
+      message: 'Project retrieved successfully.',
+      data: {
+        project,
+      },
+    });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : '';
+
+    const statusMap: Record<string, number> = {
+      'Invalid project ID.': 400,
+      'Invalid user ID.': 400,
+      'Project not found.': 404,
+      'User not found.': 404,
+      'User account or employment is not active.': 403,
+    };
+
+    const statusCode = statusMap[message];
+
+    if (statusCode) {
+      res.status(statusCode).json({
+        success: false,
+        message,
+      });
+      return;
+    }
+
+    console.error('Project retrieval failed:', error);
+
+    res.status(500).json({
+      success: false,
+      message: 'An unexpected error occurred while retrieving the project.',
     });
   }
 };

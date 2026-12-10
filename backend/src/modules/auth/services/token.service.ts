@@ -12,6 +12,7 @@ type TokenType = 'access' | 'refresh';
 export interface VerifiedTokenPayload extends JwtPayload {
   sub: string;
   tokenType: TokenType;
+  tokenVersion: number;
 }
 
 const JWT_ISSUER = 'trat-api';
@@ -39,13 +40,21 @@ function getExpiry(tokenType: TokenType): SignOptions['expiresIn'] {
     : (process.env.JWT_REFRESH_EXPIRES_IN ?? '7d') as SignOptions['expiresIn'];
 }
 
-function generateToken(userId: string, tokenType: TokenType): string {
+function generateToken(
+  userId: string,
+  tokenType: TokenType,
+  tokenVersion = 0,
+): string {
   if (!userId) {
     throw new Error('A valid user ID is required to generate a token');
   }
 
+  if (!Number.isSafeInteger(tokenVersion) || tokenVersion < 0) {
+    throw new Error('A valid token version is required');
+  }
+
   return jwt.sign(
-    { tokenType, jti: randomUUID() },
+    { tokenType, tokenVersion, jti: randomUUID() },
     getSecret(tokenType),
     {
       algorithm: JWT_ALGORITHM,
@@ -96,7 +105,14 @@ function verifyToken(
   if (
     typeof decoded === 'string' ||
     typeof decoded.sub !== 'string' ||
-    decoded.tokenType !== expectedType
+    decoded.tokenType !== expectedType ||
+    (
+      decoded.tokenVersion !== undefined &&
+      (
+        !Number.isSafeInteger(decoded.tokenVersion) ||
+        (decoded.tokenVersion as number) < 0
+      )
+    )
   ) {
     throw new AuthError(
       'INVALID_TOKEN',
@@ -105,15 +121,24 @@ function verifyToken(
     );
   }
 
-  return decoded as VerifiedTokenPayload;
+  return {
+    ...decoded,
+    tokenVersion: decoded.tokenVersion ?? 0,
+  } as VerifiedTokenPayload;
 }
 
-export function generateAccessToken(userId: string): string {
-  return generateToken(userId, 'access');
+export function generateAccessToken(
+  userId: string,
+  tokenVersion = 0,
+): string {
+  return generateToken(userId, 'access', tokenVersion);
 }
 
-export function generateRefreshToken(userId: string): string {
-  return generateToken(userId, 'refresh');
+export function generateRefreshToken(
+  userId: string,
+  tokenVersion = 0,
+): string {
+  return generateToken(userId, 'refresh', tokenVersion);
 }
 
 export function verifyAccessToken(token: string): VerifiedTokenPayload {

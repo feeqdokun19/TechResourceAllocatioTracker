@@ -4,6 +4,7 @@ import type { Request, Response } from 'express';
 import { createInitialSuperAdmin } from '../services/super-admin-bootstrap.service.js';
 import { z } from 'zod';
 import { createUserSchema } from '../../users/validators/user.validator.js';
+import { UserRole } from '../../users/models/user.model.js';
 import { resetDevelopmentAccountPassword } from '../services/development-account.service.js';
 import {
   createDevelopmentTestUser as createDevelopmentTestUserAccount,
@@ -351,6 +352,118 @@ export const resetDevelopmentUserPassword = async (
     res.status(500).json({
       success: false,
       message: 'Unable to reset development test account password.',
+    });
+  }
+};
+
+
+/**
+ * Development-only password reset for an existing SUPER_ADMIN account.
+ * Requires the private development bootstrap secret.
+ */
+export const resetDevelopmentSuperAdminPassword = async (
+  req: Request,
+  res: Response,
+): Promise<void> => {
+  try {
+    if (process.env.NODE_ENV !== 'development') {
+      res.status(404).json({
+        success: false,
+        message: 'Endpoint not found.',
+      });
+      return;
+    }
+
+    const configuredSecret = process.env.DEV_BOOTSTRAP_SECRET;
+    const suppliedSecret = req.get('x-dev-bootstrap-secret');
+
+    if (!configuredSecret) {
+      res.status(503).json({
+        success: false,
+        message: 'Development bootstrap is not configured.',
+      });
+      return;
+    }
+
+    if (!suppliedSecret) {
+      res.status(401).json({
+        success: false,
+        message: 'Development bootstrap authentication required.',
+      });
+      return;
+    }
+
+    const expected = Buffer.from(configuredSecret, 'utf8');
+    const supplied = Buffer.from(suppliedSecret, 'utf8');
+
+    if (
+      expected.length !== supplied.length ||
+      !timingSafeEqual(expected, supplied)
+    ) {
+      res.status(401).json({
+        success: false,
+        message: 'Invalid development bootstrap credentials.',
+      });
+      return;
+    }
+
+    const schema = z.object({
+      email: z.string().trim().email().transform(
+        (value) => value.toLowerCase(),
+      ),
+      newPassword: z.string().min(12).max(128),
+    }).strict();
+
+    const validation = schema.safeParse(req.body);
+
+    if (!validation.success) {
+      res.status(400).json({
+        success: false,
+        message: 'Validation failed.',
+        errors: validation.error.issues,
+      });
+      return;
+    }
+
+    const result = await resetDevelopmentAccountPassword(
+      validation.data.email,
+      validation.data.newPassword,
+      UserRole.SUPER_ADMIN,
+    );
+
+    res.status(200).json({
+      success: true,
+      message: 'Development Super Admin password reset successfully.',
+      data: result,
+    });
+  } catch (error: unknown) {
+    if (
+      error instanceof Error &&
+      error.message === 'User account not found.'
+    ) {
+      res.status(404).json({
+        success: false,
+        message: error.message,
+      });
+      return;
+    }
+
+    if (
+      error instanceof Error &&
+      error.message.startsWith('Only SUPER_ADMIN accounts')
+    ) {
+      res.status(403).json({
+        success: false,
+        message: error.message,
+      });
+      return;
+    }
+
+    console.error('Development Super Admin password reset error:', error);
+
+    res.status(500).json({
+      success: false,
+      message: 'Unable to reset development Super Admin password.',
     });
   }
 };

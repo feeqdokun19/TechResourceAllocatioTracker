@@ -1,7 +1,7 @@
 
 import { z } from 'zod';
 
-import { TaskPriority } from '../models/task.model.js';
+import { TaskPriority, TaskStatus } from '../models/task.model.js';
 import {
   TaskAssignmentStatus,
 } from '../models/task-assignment.model.js';
@@ -135,3 +135,42 @@ export const submitTaskAssignmentSchema = z
 export type SubmitTaskAssignmentRequest = z.infer<
   typeof submitTaskAssignmentSchema
 >;
+
+
+const taskStatusValues = [
+  TaskStatus.TODO,
+  TaskStatus.IN_PROGRESS,
+  TaskStatus.BLOCKED,
+  TaskStatus.AWAITING_APPROVAL,
+  TaskStatus.DONE,
+] as const;
+
+export const taskListQuerySchema = z
+  .object({
+    projectId: objectIdSchema.optional(),
+
+    page: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .default(1),
+
+    limit: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(100)
+      .default(20),
+
+    search: z.string()
+      .trim()
+      .max(100, 'Search cannot exceed 100 characters')
+      .optional(),
+
+    status: z.enum(taskStatusValues).optional(),
+
+    priority: z.enum(taskPriorityValues).optional(),
+  })
+  .strict();
+
+export type TaskListQuery = z.infer<typeof taskListQuerySchema>;

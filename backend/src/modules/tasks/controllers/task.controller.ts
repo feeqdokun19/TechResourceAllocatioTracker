@@ -12,6 +12,7 @@ import {
   unassignDeveloperFromTaskSchema,
   updateTaskAssignmentStatusSchema,
   submitTaskAssignmentSchema,
+  taskListQuerySchema,
 } from '../validators/task.validator.js';
 
 import {
@@ -21,6 +22,11 @@ import {
   updateTaskAssignmentStatus,
   submitTaskAssignment,
 } from '../services/task.service.js';
+
+import {
+  getTasksForUser,
+  getTaskDetailsForUser,
+} from '../services/task-read.service.js';
 
 
 const handleTaskError = (
@@ -367,5 +373,87 @@ export const submitTaskAssignmentController = async (
     });
   } catch (error: unknown) {
     handleTaskError(res, error, 'submitting the task');
+  }
+};
+
+export const getTasksController = async (
+  req: AuthenticatedRequest,
+  res: Response,
+): Promise<void> => {
+  if (!req.user) {
+    res.status(401).json({
+      success: false,
+      message: 'Authentication is required.',
+    });
+    return;
+  }
+
+  const validationResult = taskListQuerySchema.safeParse(req.query);
+
+  if (!validationResult.success) {
+    res.status(400).json({
+      success: false,
+      message: 'Task list filters are invalid.',
+      errors: validationResult.error.issues,
+    });
+    return;
+  }
+
+  try {
+    const result = await getTasksForUser(
+      {
+        id: req.user.id,
+        role: req.user.role,
+        departmentId: req.user.departmentId,
+        managerScope: req.user.managerScope,
+      },
+      validationResult.data,
+    );
+
+    res.status(200).json({
+      success: true,
+      message: 'Tasks retrieved successfully.',
+      data: result,
+    });
+  } catch (error: unknown) {
+    handleTaskError(res, error, 'retrieving tasks');
+  }
+};
+
+export const getTaskDetailsController = async (
+  req: AuthenticatedRequest,
+  res: Response,
+): Promise<void> => {
+  if (!req.user) {
+    res.status(401).json({
+      success: false,
+      message: 'Authentication is required.',
+    });
+    return;
+  }
+
+  const taskIdResult = objectIdSchema.safeParse(req.params.taskId);
+
+  if (!taskIdResult.success) {
+    res.status(400).json({
+      success: false,
+      message: 'A valid task ID is required.',
+    });
+    return;
+  }
+
+  try {
+    const task = await getTaskDetailsForUser(
+      taskIdResult.data,
+      req.user.id,
+    );
+
+    res.status(200).json({
+      success: true,
+      message: 'Task details retrieved successfully.',
+      data: { task },
+    });
+  } catch (error: unknown) {
+    handleTaskError(res, error, 'retrieving task details');
   }
 };

@@ -96,6 +96,10 @@ test('development bootstrap endpoints reject missing and invalid secrets', async
       method: 'patch' as const,
       path: '/api/v1/dev/reset-user-password',
     },
+    {
+      method: 'patch' as const,
+      path: '/api/v1/dev/reset-super-admin-password',
+    },
   ];
 
   for (const endpoint of endpoints) {
@@ -328,3 +332,94 @@ test('password reset refuses to change a non-DEVELOPER account', async () => {
     true,
   );
 });
+
+
+test('Super Admin password reset changes credentials and revokes refresh sessions', async () => {
+  const suffix = new mongoose.Types.ObjectId().toString();
+
+  const user = await User.findOne({
+    role: UserRole.SUPER_ADMIN,
+  });
+
+  assert.ok(user, 'The bootstrap Super Admin should exist');
+
+  const email = user.email;
+
+  const RefreshToken = mongoose.model('RefreshToken');
+
+  const refreshToken = await RefreshToken.create({
+    userId: user._id,
+    tokenHash: `super-admin-reset-token-${suffix}`,
+    expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+    revokedAt: null,
+  });
+
+  const response = await bootstrapRequest(
+    'patch',
+    '/api/v1/dev/reset-super-admin-password',
+    TEST_SECRET,
+  ).send({
+    email,
+    newPassword: 'A-new-strong-password-123',
+  });
+
+  assert.equal(response.status, 200);
+  assert.equal(response.body.success, true);
+
+  const updatedUser = await User.findById(user._id).select('+passwordHash');
+
+  assert.ok(updatedUser);
+  assert.equal(updatedUser.role, UserRole.SUPER_ADMIN);
+  assert.ok(updatedUser.passwordChangedAt);
+  assert.equal(
+    await bcrypt.compare(
+      'A-new-strong-password-123',
+      updatedUser.passwordHash,
+    ),
+    true,
+  );
+
+  const updatedRefreshToken = await RefreshToken.findById(refreshToken._id);
+  assert.ok(updatedRefreshToken?.revokedAt);
+});
+
+for (const role of [UserRole.ADMIN, UserRole.DEVELOPER]) {
+  test(
+    `Super Admin password reset endpoint refuses ${role} accounts`,
+    async () => {
+      const suffix = new mongoose.Types.ObjectId().toString();
+      const email = `wrong-role-${suffix}@example.test`;
+      const oldPassword = 'Old-strong-password-123';
+
+      const user = await User.create({
+        ...bootstrapUserInput(`WRONG-ROLE-${suffix}`),
+        email,
+        password: undefined,
+        passwordHash: await bcrypt.hash(oldPassword, 12),
+        role,
+        accountStatus: AccountStatus.ACTIVE,
+        employmentStatus: EmploymentStatus.ACTIVE,
+      });
+
+      const response = await bootstrapRequest(
+        'patch',
+        '/api/v1/dev/reset-super-admin-password',
+        TEST_SECRET,
+      ).send({
+        email,
+        newPassword: 'A-new-strong-password-123',
+      });
+
+      assert.equal(response.status, 403);
+
+      const unchangedUser = await User.findById(user._id).select('+passwordHash');
+
+      assert.ok(unchangedUser);
+      assert.equal(unchangedUser.role, role);
+      assert.equal(
+        await bcrypt.compare(oldPassword, unchangedUser.passwordHash),
+        true,
+      );
+    },
+  );
+}

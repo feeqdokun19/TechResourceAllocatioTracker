@@ -11,9 +11,25 @@ import {
   unassignDeveloperFromTaskController,
   updateTaskAssignmentStatusController,
   submitTaskAssignmentController,
+  getTasksController,
+  getTaskDetailsController,
 } from '../controllers/task.controller.js';
 
 const router = Router();
+
+// List tasks visible to the authenticated user.
+router.get(
+  '/',
+  authenticate,
+  getTasksController,
+);
+
+// Retrieve a task and its related activity.
+router.get(
+  '/:taskId',
+  authenticate,
+  getTaskDetailsController,
+);
 
 // Create a task.
 router.post(

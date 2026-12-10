@@ -7,6 +7,7 @@ import RefreshToken from '../../auth/models/refresh-token.model.js';
 export const resetDevelopmentAccountPassword = async (
   email: string,
   newPassword: string,
+  allowedRole: UserRole = UserRole.DEVELOPER,
 ) => {
   const session = await mongoose.startSession();
 
@@ -27,9 +28,9 @@ export const resetDevelopmentAccountPassword = async (
         throw new Error('User account not found.');
       }
 
-      if (user.role !== UserRole.DEVELOPER) {
+      if (user.role !== allowedRole) {
         throw new Error(
-          'Only DEVELOPER accounts can be reset through this development endpoint.',
+          `Only ${allowedRole} accounts can be reset through this development endpoint.`,
         );
       }
 

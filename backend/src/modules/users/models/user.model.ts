@@ -61,6 +61,8 @@ export interface IProfessionalProfile {
 }
 
 export interface IUser extends Document {
+  createdAt: Date;
+  updatedAt: Date;
   firstName: string;
   lastName: string;
   email: string;
@@ -87,6 +89,9 @@ export interface IUser extends Document {
 
   lastLoginAt?: Date;
   passwordChangedAt?: Date;
+
+  tokenVersion: number;
+  mustChangePassword: boolean;
 }
 
 const professionalEducationSchema = new Schema<IProfessionalEducation>(
@@ -336,6 +341,19 @@ const userSchema = new Schema<IUser>(
     passwordChangedAt: {
       type: Date,
       default: null,
+    },
+
+    tokenVersion: {
+      type: Number,
+      required: true,
+      default: 0,
+      min: 0,
+    },
+
+    mustChangePassword: {
+      type: Boolean,
+      required: true,
+      default: false,
     },
   },
   {
