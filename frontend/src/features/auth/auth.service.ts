@@ -73,3 +73,19 @@ export async function logout(): Promise<void> {
     clearAccessToken()
   }
 }
+
+export async function requestPasswordReset(
+  email: string,
+): Promise<void> {
+  await api.post('/auth/forgot-password', {
+    email: email.trim(),
+  })
+}
+
+export async function resetPassword(input: {
+  token: string
+  newPassword: string
+  confirmPassword: string
+}): Promise<void> {
+  await api.post('/auth/reset-password', input)
+}

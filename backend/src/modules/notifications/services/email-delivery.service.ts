@@ -144,6 +144,7 @@ export const processNextEmail = async (
           status: EmailOutboxStatus.SENT,
           sentAt: new Date(),
           providerMessageId: result.messageId,
+          ...(email.template === 'PASSWORD_RESET' ? { payload: {} } : {}),
         },
         $unset: {
           lockedAt: 1,

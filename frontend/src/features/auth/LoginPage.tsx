@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { Navigate, useNavigate } from 'react-router'
+import { Link, Navigate, useNavigate  } from 'react-router'
 import { Activity, Eye, EyeOff, LockKeyhole, Mail } from 'lucide-react'
 import axios from 'axios'
 
@@ -140,6 +140,10 @@ export default function LoginPage() {
               {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
             </button>
           </div>
+
+          <div className="login-forgot-link">
+  <Link to="/forgot-password">Forgot password?</Link>
+</div>
 
           <button
             className="login-submit"

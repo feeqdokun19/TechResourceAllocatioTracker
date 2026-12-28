@@ -17,6 +17,11 @@ import ProjectsPage from './features/projects/ProjectsPage'
 import ProjectDetailsPage from './features/projects/ProjectDetailsPage'
 import TasksPage from './features/tasks/TasksPage'
 import AccountsPage from './features/accounts/AccountsPage'
+import DepartmentsPage from './features/departments/DepartmentsPage'
+import StaffPage from './features/staff/StaffPage'
+import ForgotPasswordPage from './features/auth/ForgotPasswordPage'
+import ResetPasswordPage from './features/auth/ResetPasswordPage'
+
 
 function ModulePlaceholder() {
   const location = useLocation()
@@ -47,6 +52,8 @@ function App() {
         <AuthProvider>
           <Routes>
             <Route path="/login" element={<LoginPage />} />
+            <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+            <Route path="/reset-password" element={<ResetPasswordPage />} />
             <Route
               path="/change-password"
               element={
@@ -72,13 +79,15 @@ function App() {
               <Route path="tasks" element={<TasksPage />} />
               <Route path="accounts" element={<AccountsPage />} />
               <Route path="resources" element={<ModulePlaceholder />} />
-              <Route path="staff" element={<ModulePlaceholder />} />
-              <Route path="departments" element={<ModulePlaceholder />} />
+              <Route path="staff" element={<StaffPage />} />
+              <Route path="departments" element={<DepartmentsPage />} />
               <Route path="skills" element={<ModulePlaceholder />} />
               <Route path="reports" element={<ModulePlaceholder />} />
               <Route path="notifications" element={<ModulePlaceholder />} />
               <Route path="audit" element={<ModulePlaceholder />} />
               <Route path="settings" element={<ModulePlaceholder />} />
+              <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+              <Route path="/reset-password" element={<ResetPasswordPage />} />
             </Route>
 
             <Route path="*" element={<Navigate to="/" replace />} />

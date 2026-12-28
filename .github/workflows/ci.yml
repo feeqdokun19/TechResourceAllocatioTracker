@@ -1,0 +1,128 @@
+name: TRAT CI
+
+on:
+  push:
+    branches:
+      - develop
+      - main
+  pull_request:
+    branches:
+      - develop
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: trat-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend Typecheck and Tests
+    runs-on: ubuntu-latest
+
+    env:
+      NODE_ENV: test
+      PORT: 5050
+      MONGODB_URI: mongodb://127.0.0.1:27017/tech_resource_tracker_ci?replicaSet=rs0&directConnection=true
+      TRAT_TEST_MONGODB_URI: mongodb://127.0.0.1:27017/tech_resource_tracker_ci?replicaSet=rs0&directConnection=true
+      CLIENT_URL: http://localhost:5173
+      JWT_ACCESS_SECRET: ci_access_secret_0123456789_abcdefghijklmnopqrstuvwxyz
+      JWT_REFRESH_SECRET: ci_refresh_secret_0123456789_abcdefghijklmnopqrstuvwxyz
+      JWT_ACCESS_EXPIRES_IN: 15m
+      JWT_REFRESH_EXPIRES_IN: 7d
+      PASSWORD_RESET_URL: http://localhost:5173/reset-password
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Install backend dependencies
+        working-directory: backend
+        run: npm ci
+
+      - name: Start MongoDB replica set
+        run: |
+          docker run -d \
+            --name trat-ci-mongodb \
+            -p 27017:27017 \
+            mongo:7 \
+            mongod --replSet rs0 --bind_ip_all
+
+          for i in {1..30}; do
+            if docker exec trat-ci-mongodb mongosh --quiet --eval 'db.adminCommand("ping").ok' | grep -q 1; then
+              echo "MongoDB is responding."
+              break
+            fi
+
+            if [ "$i" -eq 30 ]; then
+              echo "MongoDB failed to start."
+              docker logs trat-ci-mongodb
+              exit 1
+            fi
+
+            sleep 2
+          done
+
+          docker exec trat-ci-mongodb mongosh --quiet --eval '
+            rs.initiate({
+              _id: "rs0",
+              members: [{ _id: 0, host: "127.0.0.1:27017" }]
+            })
+          '
+
+          for i in {1..30}; do
+            if docker exec trat-ci-mongodb mongosh --quiet --eval 'db.hello().isWritablePrimary' | grep -q true; then
+              echo "MongoDB replica set is ready."
+              exit 0
+            fi
+
+            sleep 2
+          done
+
+          echo "MongoDB replica set failed to become primary."
+          docker logs trat-ci-mongodb
+          exit 1
+
+      - name: Backend TypeScript check
+        working-directory: backend
+        run: npm run typecheck
+
+      - name: Run backend tests
+        working-directory: backend
+        run: npm test
+
+  frontend:
+    name: Frontend Lint and Build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Run frontend lint
+        working-directory: frontend
+        run: npm run lint
+
+      - name: Build frontend
+        working-directory: frontend
+        run: npm run build

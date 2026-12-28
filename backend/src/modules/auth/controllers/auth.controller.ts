@@ -14,6 +14,16 @@ import { changeUserPassword } from '../services/password-change.service.js';
 
 import { verifyRefreshToken } from '../services/token.service.js';
 
+import {
+  forgotPasswordSchema,
+  resetPasswordSchema,
+} from '../validators/auth.validator.js';
+
+import {
+  requestPasswordReset,
+  resetUserPassword,
+} from '../services/password-recovery.service.js';
+
 const REFRESH_COOKIE_NAME = 'trat_refresh_token';
 
 const isProduction = process.env.NODE_ENV === 'production';
@@ -245,6 +255,81 @@ export async function changePasswordController(
     res.status(500).json({
       success: false,
       message: 'Unable to change password. Please try again later.',
+    });
+  }
+}
+
+export async function forgotPasswordController(
+  req: Request,
+  res: Response,
+): Promise<void> {
+  try {
+    const validation = forgotPasswordSchema.safeParse(req.body);
+
+    if (!validation.success) {
+      res.status(400).json({
+        success: false,
+        message: 'Please provide a valid email address.',
+        errors: validation.error.flatten().fieldErrors,
+      });
+      return;
+    }
+
+    const message = await requestPasswordReset({
+      input: validation.data,
+    });
+
+    res.status(200).json({
+      success: true,
+      message,
+    });
+  } catch {
+    res.status(500).json({
+      success: false,
+      message: 'Unable to process your request. Please try again later.',
+    });
+  }
+}
+
+export async function resetPasswordController(
+  req: Request,
+  res: Response,
+): Promise<void> {
+  try {
+    const validation = resetPasswordSchema.safeParse(req.body);
+
+    if (!validation.success) {
+      res.status(400).json({
+        success: false,
+        message: 'Invalid password reset details.',
+        errors: validation.error.flatten().fieldErrors,
+      });
+      return;
+    }
+
+    await resetUserPassword({
+      input: validation.data,
+      ipAddress: req.ip,
+      userAgent: req.get('user-agent'),
+    });
+
+    res.status(200).json({
+      success: true,
+      message: 'Password reset successfully. Please sign in with your new password.',
+    });
+  } catch (error) {
+    if (error instanceof AuthError) {
+      res.status(error.statusCode).json({
+        success: false,
+        message: error.message,
+        code: error.code,
+      });
+      return;
+    }
+
+    res.status(500).json({
+      success: false,
+      message: 'Unable to reset password. Please try again later.',
     });
   }
 }

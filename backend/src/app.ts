@@ -27,9 +27,16 @@ app.use(helmet());
 app.use(cookieParser());
 
 // CORS must run before body parsing and all API routes.
+const allowedOrigins = [
+  process.env.CLIENT_URL,
+  ...(process.env.NODE_ENV === 'development'
+    ? ['http://localhost:5173']
+    : []),
+  ].filter((origin): origin is string => Boolean(origin));
+
 app.use(
   cors({
-    origin: process.env.CLIENT_URL ?? "http://localhost:5173",
+    origin: allowedOrigins,
     credentials: true,
   }),
 );

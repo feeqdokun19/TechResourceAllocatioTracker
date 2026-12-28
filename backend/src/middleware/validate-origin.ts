@@ -1,7 +1,12 @@
 
 import type { Request, Response, NextFunction } from 'express';
 
-const allowedOrigin = process.env.CLIENT_URL ?? 'http://localhost:5173';
+const allowedOrigins = new Set([
+  process.env.CLIENT_URL,
+  ...(process.env.NODE_ENV === 'development'
+    ? ['http://localhost:5173']
+    : []),
+].filter((origin): origin is string => Boolean(origin)));
 
 export function validateRequestOrigin(
   req: Request,
@@ -10,7 +15,7 @@ export function validateRequestOrigin(
 ): void {
   const requestOrigin = req.get('origin');
 
-  if (!requestOrigin || requestOrigin !== allowedOrigin) {
+  if (!requestOrigin || !allowedOrigins.has(requestOrigin)) {
     res.status(403).json({
       success: false,
       message: 'Request origin is not permitted.',

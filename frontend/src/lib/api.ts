@@ -71,6 +71,8 @@ api.interceptors.response.use(
       '/auth/login',
       '/auth/refresh',
       '/auth/logout',
+      '/auth/forgot-password',
+      '/auth/reset-password',
     ].some((path) => requestUrl.startsWith(path))
 
     if (isAuthenticationRequest) {

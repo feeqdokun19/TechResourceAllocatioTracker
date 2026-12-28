@@ -1,4 +1,3 @@
-
 import { Router } from 'express';
 
 import {
@@ -6,6 +5,8 @@ import {
   refreshController,
   logoutController,
   changePasswordController,
+  forgotPasswordController,
+  resetPasswordController,
 } from '../controllers/auth.controller.js';
 
 import type { AuthenticatedRequest } from '../../../middleware/auth.middleware.js';
@@ -13,38 +14,33 @@ import type { AuthenticatedRequest } from '../../../middleware/auth.middleware.j
 import {
   loginRateLimiter,
   refreshRateLimiter,
+  forgotPasswordRateLimiter,
+  resetPasswordRateLimiter,
 } from '../../../middleware/auth-rate-limit.js';
 
 import { validateRequestOrigin } from '../../../middleware/validate-origin.js';
-
-
 import { authenticate } from '../../../middleware/auth.middleware.js';
 
 const router = Router();
 
+router.post('/login', loginRateLimiter, validateRequestOrigin, loginController);
+router.post('/refresh', refreshRateLimiter, validateRequestOrigin, refreshController);
+router.post('/logout', refreshRateLimiter, validateRequestOrigin, logoutController);
+
 router.post(
-  '/login',
-  loginRateLimiter,
+  '/forgot-password',
+  forgotPasswordRateLimiter,
   validateRequestOrigin,
-  loginController,
+  forgotPasswordController,
 );
 
 router.post(
-  '/refresh',
-  refreshRateLimiter,
+  '/reset-password',
+  resetPasswordRateLimiter,
   validateRequestOrigin,
-  refreshController,
+  resetPasswordController,
 );
 
-router.post(
-  '/logout',
-  refreshRateLimiter,
-  validateRequestOrigin,
-  logoutController,
-);
-
-// Get the currently authenticated user's profile
-// Get the currently authenticated user's profile
 router.post(
   '/change-password',
   authenticate,
@@ -63,6 +59,5 @@ router.get('/me', authenticate, (req, res) => {
     },
   });
 });
-
 
 export default router;

@@ -1,3 +1,4 @@
+
 import nodemailer from 'nodemailer';
 import type { Transporter } from 'nodemailer';
 
@@ -5,8 +6,8 @@ interface EmailConfig {
   host: string;
   port: number;
   secure: boolean;
-  user: string;
-  password: string;
+  user?: string;
+  password?: string;
   fromName: string;
   fromEmail: string;
 }
@@ -22,13 +23,7 @@ const getEmailConfig = (): EmailConfig | null => {
     SMTP_FROM_EMAIL,
   } = process.env;
 
-  if (
-    !SMTP_HOST ||
-    !SMTP_PORT ||
-    !SMTP_USER ||
-    !SMTP_PASSWORD ||
-    !SMTP_FROM_EMAIL
-  ) {
+  if (!SMTP_HOST || !SMTP_PORT || !SMTP_FROM_EMAIL) {
     return null;
   }
 
@@ -44,12 +39,19 @@ const getEmailConfig = (): EmailConfig | null => {
     throw new Error('SMTP_SECURE must be true or false');
   }
 
+  if (Boolean(SMTP_USER) !== Boolean(SMTP_PASSWORD)) {
+    throw new Error(
+      'SMTP_USER and SMTP_PASSWORD must either both be provided or both be omitted',
+    );
+  }
+
   return {
     host: SMTP_HOST,
     port,
     secure: secureValue === 'true',
-    user: SMTP_USER,
-    password: SMTP_PASSWORD,
+    ...(SMTP_USER && SMTP_PASSWORD
+      ? { user: SMTP_USER, password: SMTP_PASSWORD }
+      : {}),
     fromName: SMTP_FROM_NAME || 'Tech Resource & Allocation Tracker',
     fromEmail: SMTP_FROM_EMAIL,
   };
@@ -73,10 +75,14 @@ export const createEmailTransport = (): {
     host: config.host,
     port: config.port,
     secure: config.secure,
-    auth: {
-      user: config.user,
-      pass: config.password,
-    },
+    ...(config.user && config.password
+      ? {
+          auth: {
+            user: config.user,
+            pass: config.password,
+          },
+        }
+      : {}),
   });
 
   return {
